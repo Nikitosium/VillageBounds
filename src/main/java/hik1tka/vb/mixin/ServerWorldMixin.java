@@ -1,5 +1,6 @@
 package hik1tka.vb.mixin;
 
+import hik1tka.vb.VillageBounds;
 import hik1tka.vb.VillageSpawnRules;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.raid.RaiderEntity;
@@ -23,14 +24,20 @@ public abstract class ServerWorldMixin {
         BlockPos originalPos = entity.getBlockPos();
 
         if (!VillageSpawnRules.shouldRelocateRaiderSpawn(world, originalPos)) {
+            VillageSpawnRules.recordRaidSpawn(world, raider, false);
             return;
         }
 
         BlockPos relocated = VillageSpawnRules.findRelocatedRaiderSpawn(world, originalPos);
         if (relocated == null) {
-            cir.setReturnValue(false);
+            // Не скасовуємо спавн: рейдер уже записаний у хвилю рейду, і якщо сутність не з'явиться,
+            // рейд зависне з "примарним" рейдером. Краще лишити його на місці, ніж зламати рейд.
+            VillageBounds.LOGGER.warn("Raider spawn at {} is inside a village buffer and no free spot was found; keeping original position", originalPos);
+            VillageSpawnRules.recordRaidSpawn(world, raider, false);
             return;
         }
+
+        VillageBounds.LOGGER.info("Raider spawn relocated {} -> {}", originalPos, relocated);
 
         raider.refreshPositionAndAngles(
                 relocated.getX() + 0.5,
@@ -39,5 +46,7 @@ public abstract class ServerWorldMixin {
                 raider.getYaw(),
                 raider.getPitch()
         );
+
+        VillageSpawnRules.recordRaidSpawn(world, raider, true);
     }
 }

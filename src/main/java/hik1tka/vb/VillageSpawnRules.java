@@ -1,18 +1,34 @@
 package hik1tka.vb;
 
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.entity.raid.RaiderEntity;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.world.World;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.random.Random;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
 
 public final class VillageSpawnRules {
     public static final double RAIDER_OUTER_BUFFER = 16.0D;
 
-    private static final int OUTWARD_STEP = 4;
-    private static final int MAX_OUTWARD_DISTANCE = 160;
+    private static final int MAX_PUSH_ITERATIONS = 6;
     private static final int LOCAL_SEARCH_RADIUS = 12;
     private static final int GROUND_SCAN_VERTICAL = 20;
     private static final int MAX_VERTICAL_LIFT = 12;
+
+    /** Скільки разів пробуємо нове місце, якщо попереднє не підійшло. */
+    private static final int MAX_RELOCATION_ATTEMPTS = 12;
+    /** Відстань повторної спроби від першої бази: MIN + спроба * STEP, але не більше MAX. */
+    private static final int RETRY_MIN_DISTANCE = 8;
+    private static final int RETRY_STEP = 4;
+    private static final int RETRY_MAX_DISTANCE = 48;
 
     private VillageSpawnRules() {
     }
@@ -27,11 +43,11 @@ public final class VillageSpawnRules {
 
         VillageData targetVillage = null;
         for (VillageData data : state.getAllVillages()) {
-            if (data.getPoints() == null || data.getPoints().size() < 3) {
+            if (data.getEffectivePoints() == null || data.getEffectivePoints().size() < 3) {
                 continue;
             }
 
-            if (VillageGeometryUtil.isInsideOrNearPolygon(originalPos, data.getPoints(), RAIDER_OUTER_BUFFER)) {
+            if (VillageGeometryUtil.isInsideOrNearPolygon(originalPos, data.getEffectivePoints(), RAIDER_OUTER_BUFFER)) {
                 targetVillage = data;
                 break;
             }
@@ -41,40 +57,92 @@ public final class VillageSpawnRules {
             return originalPos;
         }
 
-        BlockPos base = moveOutsideProtectedZone(targetVillage, originalPos);
-        if (base == null) {
-            return null;
-        }
+        BlockPos firstBase = moveOutsideProtectedZone(state, targetVillage, originalPos);
+        BlockPos anchor = firstBase != null ? firstBase : originalPos;
+        Random random = world.getRandom();
 
-        BlockPos valid = findNearbyValidGround(world, base, LOCAL_SEARCH_RADIUS);
-        if (valid != null && !state.isPositionProtected(valid, RAIDER_OUTER_BUFFER)) {
-            return valid;
+        for (int attempt = 0; attempt < MAX_RELOCATION_ATTEMPTS; attempt++) {
+            BlockPos base;
+
+            if (attempt == 0) {
+                base = firstBase;
+            } else {
+                // Не знайшли місце: беремо нову точку в випадковому напрямку, з кожною спробою трохи далі
+                double angle = random.nextDouble() * Math.PI * 2.0;
+                int distance = Math.min(RETRY_MAX_DISTANCE, RETRY_MIN_DISTANCE + attempt * RETRY_STEP);
+                base = new BlockPos(
+                        anchor.getX() + (int) Math.round(Math.cos(angle) * distance),
+                        originalPos.getY(),
+                        anchor.getZ() + (int) Math.round(Math.sin(angle) * distance)
+                );
+            }
+
+            if (base == null || state.isPositionProtected(base, RAIDER_OUTER_BUFFER)) {
+                continue;
+            }
+
+            BlockPos valid = findNearbyValidGround(world, base, LOCAL_SEARCH_RADIUS);
+            if (valid != null && !state.isPositionProtected(valid, RAIDER_OUTER_BUFFER)) {
+                return valid;
+            }
         }
 
         return null;
     }
 
-    private static BlockPos moveOutsideProtectedZone(VillageData village, BlockPos originalPos) {
-        double centerX = village.getCenter().getX() + 0.5;
-        double centerZ = village.getCenter().getZ() + 0.5;
-        double startX = originalPos.getX() + 0.5;
-        double startZ = originalPos.getZ() + 0.5;
+    /**
+     * Виштовхує точку з буферної зони найкоротшим шляхом: від найближчої точки межі.
+     * Для точки всередині села рух іде до найближчого ребра і далі на N+1 блоків.
+     * Працює і для увігнутих полігонів (на відміну від променя від центру).
+     * Якщо після кроку точка опинилась в іншій частині зони (або іншому селі) - повторюємо.
+     */
+    private static BlockPos moveOutsideProtectedZone(VillageState state, VillageData village, BlockPos originalPos) {
+        final double margin = 1.5D;
+        double x = originalPos.getX() + 0.5;
+        double z = originalPos.getZ() + 0.5;
 
-        double dirX = startX - centerX;
-        double dirZ = startZ - centerZ;
+        for (int iteration = 0; iteration < MAX_PUSH_ITERATIONS; iteration++) {
+            BlockPos candidate = new BlockPos((int) Math.floor(x), originalPos.getY(), (int) Math.floor(z));
 
-        double[] normalized = VillageGeometryUtil.normalizeXZ(dirX, dirZ);
-        dirX = normalized[0];
-        dirZ = normalized[1];
-
-        for (int dist = 0; dist <= MAX_OUTWARD_DISTANCE; dist += OUTWARD_STEP) {
-            int x = (int) Math.floor(startX + dirX * dist);
-            int z = (int) Math.floor(startZ + dirZ * dist);
-            BlockPos candidate = new BlockPos(x, originalPos.getY(), z);
-
-            if (!VillageGeometryUtil.isInsideOrNearPolygon(candidate, village.getPoints(), RAIDER_OUTER_BUFFER)) {
+            if (!state.isPositionProtected(candidate, RAIDER_OUTER_BUFFER)) {
                 return candidate;
             }
+
+            VillageData current = village;
+            for (VillageData data : state.getAllVillages()) {
+                List<BlockPos> pts = data.getEffectivePoints();
+                if (pts != null && pts.size() >= 3
+                        && VillageGeometryUtil.isInsideOrNearPolygon(candidate, pts, RAIDER_OUTER_BUFFER)) {
+                    current = data;
+                    break;
+                }
+            }
+
+            List<BlockPos> polygon = current.getEffectivePoints();
+            double[] nearest = VillageGeometryUtil.nearestPointOnPolygonXZ(x, z, polygon);
+            boolean inside = VillageGeometryUtil.isPointInsidePolygonXZ(x, z, polygon);
+
+            double dirX = nearest[0] - x;
+            double dirZ = nearest[1] - z;
+            double distance = nearest[2];
+
+            if (!inside) {
+                dirX = -dirX;
+                dirZ = -dirZ;
+            }
+
+            if (distance < 1.0E-6) {
+                dirX = x - (current.getCenter().getX() + 0.5);
+                dirZ = z - (current.getCenter().getZ() + 0.5);
+            }
+
+            double[] dir = VillageGeometryUtil.normalizeXZ(dirX, dirZ);
+            double travel = inside
+                    ? distance + RAIDER_OUTER_BUFFER + margin
+                    : Math.max(0.0, RAIDER_OUTER_BUFFER - distance) + margin;
+
+            x += dir[0] * travel;
+            z += dir[1] * travel;
         }
 
         return null;
@@ -89,6 +157,9 @@ public final class VillageSpawnRules {
                     }
 
                     BlockPos around = base.add(dx, 0, dz);
+                    if (!world.isChunkLoaded(around)) {
+                        continue; // не вантажимо чанки під час спавну
+                    }
                     BlockPos groundBase = findGround(world, around, GROUND_SCAN_VERTICAL);
                     if (groundBase == null) {
                         continue;
@@ -164,9 +235,50 @@ public final class VillageSpawnRules {
         BlockPos ground = pos.down();
         BlockState groundState = world.getBlockState(ground);
 
-        return isSpawnVolumeClear(world, pos)
-                && groundState.blocksMovement()
-                && !groundState.isIn(BlockTags.LEAVES)
-                && world.getFluidState(ground).isEmpty();
+        // Повітря/вода під ногами, лід, сипучий сніг і листя: не спавнимо
+        if (!groundState.blocksMovement()
+                || groundState.isAir()
+                || groundState.isIn(BlockTags.LEAVES)
+                || groundState.isIn(BlockTags.ICE)
+                || groundState.isOf(Blocks.POWDER_SNOW)
+                || !world.getFluidState(ground).isEmpty()) {
+            return false;
+        }
+
+        // Рейдери не повинні з'являтись там, де вони не бачать сонця (печери, під дахом, під кроною)
+        if (!world.isSkyVisible(pos)) {
+            return false;
+        }
+
+        return isSpawnVolumeClear(world, pos);
+    }
+
+    // =========================================================
+    // ОСТАННІ СПАВНИ РЕЙДЕРІВ (для /vb SRSP)
+    // =========================================================
+
+    private static final int MAX_RECORDED_RAID_SPAWNS = 24;
+    private static final Deque<RaidSpawn> RECENT_RAID_SPAWNS = new ArrayDeque<>();
+
+    /** Місце, де справді з'явився рейдер; relocated = його винесло з буферної зони. */
+    public record RaidSpawn(RegistryKey<World> dimension, double x, double y, double z, boolean relocated) {
+    }
+
+    public static void recordRaidSpawn(ServerWorld world, RaiderEntity raider, boolean relocated) {
+        if (raider.getRaid() == null) {
+            return; // патрулі й одинаки не рахуємо, тільки рейд
+        }
+
+        RECENT_RAID_SPAWNS.addFirst(new RaidSpawn(
+                world.getRegistryKey(), raider.getX(), raider.getY(), raider.getZ(), relocated
+        ));
+
+        while (RECENT_RAID_SPAWNS.size() > MAX_RECORDED_RAID_SPAWNS) {
+            RECENT_RAID_SPAWNS.removeLast();
+        }
+    }
+
+    public static List<RaidSpawn> getRecentRaidSpawns() {
+        return new ArrayList<>(RECENT_RAID_SPAWNS);
     }
 }

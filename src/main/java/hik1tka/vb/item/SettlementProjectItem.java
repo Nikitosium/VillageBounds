@@ -5,6 +5,7 @@ import hik1tka.vb.VillageData;
 import hik1tka.vb.VillageState;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -280,6 +281,48 @@ public class SettlementProjectItem extends Item {
         if (!player.getWorld().isClient) {
             player.sendMessage(Text.translatable("message.villagebounds.name_accepted", name), true);
         }
+    }
+
+    /**
+     * Документ, прив'язаний до території, якої вже не існує (видалена командою або знищена),
+     * скидається в чистий невикористаний: пропадають усі дані, ім'я та прив'язка.
+     * Перевіряється для кожного предмета в інвентарі гравця (раз на секунду).
+     */
+    @Override
+    public void inventoryTick(ItemStack stack, World world, Entity entity, int slot, boolean selected) {
+        super.inventoryTick(stack, world, entity, slot, selected);
+
+        if (!(world instanceof ServerWorld serverWorld) || serverWorld.getTime() % 20 != 0) {
+            return;
+        }
+
+        if (resetIfOrphaned(stack, serverWorld) && entity instanceof ServerPlayerEntity player) {
+            player.sendMessage(
+                    Text.literal("Територію видалено, документ скинуто до чистого."),
+                    true
+            );
+        }
+    }
+
+    /** true, якщо документ був "осиротілим" і його скинуто. */
+    public static boolean resetIfOrphaned(ItemStack stack, ServerWorld world) {
+        if (!(stack.getItem() instanceof SettlementProjectItem)) {
+            return false;
+        }
+
+        String villageId = getVillageId(stack);
+
+        if (villageId.isEmpty()) {
+            return false;
+        }
+
+        if (VillageState.getServerState(world).getVillageById(villageId) != null) {
+            return false;
+        }
+
+        stack.setNbt(null);
+        stack.removeCustomName();
+        return true;
     }
 
     @Override

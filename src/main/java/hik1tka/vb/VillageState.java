@@ -1,22 +1,31 @@
 package hik1tka.vb;
 
 import hik1tka.vb.item.SettlementProjectItem;
+import net.minecraft.block.Block;
+import net.minecraft.block.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtList;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.PersistentState;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class VillageState extends PersistentState {
     private final Map<String, VillageData> villages = new LinkedHashMap<>();
+
+    /** Не зберігається в NBT: оновлюється при кожному getServerState. Потрібен для прибирання якорів. */
+    private transient MinecraftServer server;
 
     public static VillageState fromNbt(NbtCompound nbt) {
         VillageState state = new VillageState();
@@ -43,10 +52,13 @@ public class VillageState extends PersistentState {
     }
 
     public static VillageState getServerState(ServerWorld world) {
-        return world.getServer()
+        VillageState state = world.getServer()
                 .getOverworld()
                 .getPersistentStateManager()
                 .getOrCreate(VillageState::fromNbt, VillageState::new, "village_bounds_data");
+
+        state.server = world.getServer();
+        return state;
     }
 
     public VillageData addVillage(
@@ -59,6 +71,9 @@ public class VillageState extends PersistentState {
         VillageData data = VillageData.createNew(name, center, points, ownerUuid, ownerName);
         villages.put(data.getVillageId(), data);
         markDirty();
+
+        // Піки спрощеного полігона не показуються, тож і їхні якорі зайві
+        removeUnusedAnchors(data.getPoints());
         return data;
     }
 
@@ -92,9 +107,15 @@ public class VillageState extends PersistentState {
             return false;
         }
 
+        List<BlockPos> oldPoints = new ArrayList<>(data.getPoints());
+
         data.setCenter(newCenter);
         data.setPoints(newPoints);
         markDirty();
+
+        // Старі якорі, яких немає в новій геометрії, і якорі зрізаних піків більше не потрібні
+        removeUnusedAnchors(oldPoints);
+        removeUnusedAnchors(data.getPoints());
         return true;
     }
 
@@ -114,25 +135,76 @@ public class VillageState extends PersistentState {
         VillageData removed = villages.remove(villageId);
         if (removed != null) {
             markDirty();
+            removeUnusedAnchors(removed.getPoints());
             return true;
         }
         return false;
+    }
+
+    /**
+     * Прибирає з світу блоки-якорі в заданих точках, якщо жодне інше село їх не використовує.
+     * Чанк у разі потреби завантажується, щоб якорі не лишались у світі назавжди.
+     * Працює в Overworld: у ньому зберігаються села.
+     */
+    private void removeUnusedAnchors(List<BlockPos> candidates) {
+        if (server == null || candidates == null || candidates.isEmpty()) {
+            return;
+        }
+
+        Set<BlockPos> stillUsed = new HashSet<>();
+        for (VillageData data : villages.values()) {
+            for (BlockPos point : data.getEffectivePoints()) {
+                stillUsed.add(point.toImmutable());
+            }
+        }
+
+        ServerWorld overworld = server.getOverworld();
+
+        for (BlockPos pos : candidates) {
+            BlockPos immutable = pos.toImmutable();
+
+            if (stillUsed.contains(immutable)) {
+                continue;
+            }
+
+            if (overworld.getBlockState(immutable).isOf(VillageBounds.ANCHOR_BLOCK)) {
+                overworld.setBlockState(immutable, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+            }
+        }
     }
 
     public List<VillageData> getAllVillages() {
         return new ArrayList<>(villages.values());
     }
 
-    public boolean isPositionProtected(net.minecraft.util.math.BlockPos pos, double outerBuffer) {
+
+    public boolean isPositionProtected(
+            net.minecraft.util.math.BlockPos pos,
+            double outerBuffer
+    ) {
+        if (villages.isEmpty()) {
+            return false;
+        }
+
         for (VillageData data : villages.values()) {
-            if (data.getPoints() != null && data.getPoints().size() >= 3) {
-                if (VillageGeometryUtil.isInsideOrNearPolygon(pos, data.getPoints(), outerBuffer)) {
-                    return true;
-                }
+            List<net.minecraft.util.math.BlockPos> points = data.getEffectivePoints();
+
+            if (points == null || points.size() < 3) {
+                continue;
+            }
+
+            if (VillageGeometryUtil.isInsideOrNearPolygon(
+                    pos,
+                    points,
+                    outerBuffer
+            )) {
+                return true;
             }
         }
+
         return false;
     }
+
 
     public void writeToBuf(PacketByteBuf buf) {
         buf.writeVarInt(villages.size());

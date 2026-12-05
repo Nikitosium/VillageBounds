@@ -15,6 +15,7 @@ public class VillageData {
     private String name;
     private BlockPos center;
     private List<BlockPos> points;
+    private List<BlockPos> effectivePoints; // points без піків, кешується
 
     private String ownerUuid;
     private String ownerName;
@@ -34,6 +35,7 @@ public class VillageData {
         this.name = name;
         this.center = center;
         this.points = new ArrayList<>(points);
+        this.effectivePoints = VillageGeometryUtil.removeSpikes(this.points);
         this.ownerUuid = ownerUuid;
         this.ownerName = ownerName;
         this.originalDocumentId = originalDocumentId;
@@ -83,6 +85,12 @@ public class VillageData {
 
     public void setPoints(List<BlockPos> points) {
         this.points = new ArrayList<>(points);
+        this.effectivePoints = VillageGeometryUtil.removeSpikes(this.points);
+    }
+
+    /** Полігон без гострих піків: саме його використовують і логіка, і буфер. */
+    public List<BlockPos> getEffectivePoints() {
+        return effectivePoints;
     }
 
     public String getOwnerUuid() {

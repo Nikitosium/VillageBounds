@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.object.builder.v1.block.FabricBlockSettings;
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockRenderType;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.ShapeContext;
@@ -42,6 +43,13 @@ public class VillageBounds implements ModInitializer {
             Registries.BLOCK,
             new Identifier(MOD_ID, "anchor"),
             new Block(FabricBlockSettings.copyOf(Blocks.STRUCTURE_VOID).noCollision().nonOpaque()) {
+                // Блок-якір не має моделі (звідси фіолетово-чорні кубики), тому взагалі
+                // не рендеримо його: точки території показує VillageBoundsRender циліндрами.
+                @Override
+                public BlockRenderType getRenderType(BlockState state) {
+                    return BlockRenderType.INVISIBLE;
+                }
+
                 @Override
                 public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
                     return VoxelShapes.empty();
