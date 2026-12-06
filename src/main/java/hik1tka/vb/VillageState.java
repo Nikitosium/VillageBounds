@@ -126,8 +126,24 @@ public class VillageState extends PersistentState {
             return false;
         }
 
+        // Новий власник = стара присяга втрачає силу: лицарем знову треба ставати
+        if (!newOwnerUuid.equals(data.getOwnerUuid())) {
+            data.clearKnight();
+        }
+
         data.setOwnerUuid(newOwnerUuid);
         data.setOwnerName(newOwnerName);
+        markDirty();
+        return true;
+    }
+
+    public boolean setKnight(String villageId, String knightUuid, String knightName) {
+        VillageData data = villages.get(villageId);
+        if (data == null) {
+            return false;
+        }
+
+        data.setKnight(knightUuid, knightName);
         markDirty();
         return true;
     }

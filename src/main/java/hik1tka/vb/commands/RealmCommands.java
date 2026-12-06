@@ -161,6 +161,8 @@ public final class RealmCommands {
             realmName = village.getName();
             previousOwner = village.getOwnerName();
             villages.transferOwnership(id, ownerUuid, ownerName);
+            // Адмін-команда ставить і власником, і лицарем одразу
+            villages.setKnight(id, ownerUuid, ownerName);
         } else if (title == Title.BARON) {
             RealmState realms = RealmState.get(world);
             CityData city = realms.getCity(id);
@@ -258,7 +260,14 @@ public final class RealmCommands {
         List<CityData> cities = realms.getAllCities();
         List<KingdomData> kingdoms = realms.getAllKingdoms();
 
-        if (cities.isEmpty() && kingdoms.isEmpty()) {
+        List<VillageData> knighted = new ArrayList<>();
+        for (VillageData village : VillageState.getServerState(source.getServer().getOverworld()).getAllVillages()) {
+            if (village.hasKnight()) {
+                knighted.add(village);
+            }
+        }
+
+        if (cities.isEmpty() && kingdoms.isEmpty() && knighted.isEmpty()) {
             source.sendFeedback(() -> Text.literal("Міст і королівств поки немає.").formatted(Formatting.GRAY), false);
             return 1;
         }
@@ -277,6 +286,16 @@ public final class RealmCommands {
                     () -> Text.literal("Королівство «" + kingdom.getName() + "» (міст: " + kingdom.getCityIds().size()
                             + ", король: " + kingdom.getOwnerName() + ") id: " + kingdom.getKingdomId())
                             .formatted(Formatting.AQUA),
+                    false
+            );
+        }
+
+        for (VillageData village : knighted) {
+            source.sendFeedback(
+                    () -> Text.literal("Село «" + village.getName() + "» (лицар: " + village.getKnightName()
+                            + ", жителів: " + (village.getCachedResidents() < 0 ? "?" : village.getCachedResidents())
+                            + ") id: " + village.getVillageId())
+                            .formatted(Formatting.GREEN),
                     false
             );
         }

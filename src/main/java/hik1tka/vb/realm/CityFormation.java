@@ -32,7 +32,11 @@ import java.util.UUID;
 /**
  * Утворення міста: у папці/портфелі гравця лежать проєкти щонайменше {@link #MIN_VILLAGES_FOR_CITY} сіл,
  * гравець власник кожного з них, і в кожному селі не менше {@link #MIN_RESIDENTS_PER_VILLAGE} жителів.
+ * 10 це НИЖНЯ межа (10 і більше), 5 таких сіл і утворюють місто.
  * Жителі = сутності з тега villagebounds:citizens (зараз villager + guardvillagers:guard).
+ *
+ * Кількість жителів береться зі збереженого в селі підрахунку (його оновлює TerritoryLoader, коли гравець
+ * стоїть у селі), тому всім п'яти селам не треба бути завантаженими одночасно.
  */
 public final class CityFormation {
     public static final int MIN_VILLAGES_FOR_CITY = 5;
@@ -135,8 +139,12 @@ public final class CityFormation {
                 problems.add("Ти не власник села «" + village.getName() + "».");
                 signature.append(id).append(":notowner;");
             } else {
-                int residents = countResidents(overworld, village);
-                if (residents < MIN_RESIDENTS_PER_VILLAGE) {
+                int residents = village.getCachedResidents();
+                if (residents < 0) {
+                    problems.add("У селі «" + village.getName() + "» ще не підраховано жителів: "
+                            + "побудь у ньому кілька секунд.");
+                    signature.append(id).append(":uncounted;");
+                } else if (residents < MIN_RESIDENTS_PER_VILLAGE) {
                     problems.add("У селі «" + village.getName() + "» " + residents + " з "
                             + MIN_RESIDENTS_PER_VILLAGE + " жителів.");
                     signature.append(id).append(":residents;");
@@ -165,11 +173,11 @@ public final class CityFormation {
                 .formatted(Formatting.GOLD));
     }
 
-    /** Рахує тільки вже завантажених жителів у межах полігона села. */
-    public static int countResidents(ServerWorld world, VillageData village) {
+    /** Прямокутник, що охоплює полігон села по всій висоті світу; null, якщо полігон некоректний. */
+    public static Box boundingBox(ServerWorld world, VillageData village) {
         List<BlockPos> polygon = village.getEffectivePoints();
         if (polygon == null || polygon.size() < 3) {
-            return 0;
+            return null;
         }
 
         int minX = Integer.MAX_VALUE;
@@ -183,7 +191,17 @@ public final class CityFormation {
             maxZ = Math.max(maxZ, point.getZ());
         }
 
-        Box box = new Box(minX, world.getBottomY(), minZ, maxX + 1, world.getTopY(), maxZ + 1);
+        return new Box(minX, world.getBottomY(), minZ, maxX + 1, world.getTopY(), maxZ + 1);
+    }
+
+    /** Рахує тільки вже завантажених жителів у межах полігона села. */
+    public static int countResidents(ServerWorld world, VillageData village) {
+        Box box = boundingBox(world, village);
+        if (box == null) {
+            return 0;
+        }
+
+        List<BlockPos> polygon = village.getEffectivePoints();
 
         return world.getEntitiesByClass(
                 LivingEntity.class,

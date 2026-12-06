@@ -22,6 +22,13 @@ public class VillageData {
 
     private String originalDocumentId;
 
+    /** Скільки жителів було в селі востаннє, коли воно було повністю завантажене. -1 = ще не рахували. */
+    private int cachedResidents = -1;
+
+    /** Лицар села: гравець, якого люблять жителі. Порожній uuid = лицаря немає. */
+    private String knightUuid = "";
+    private String knightName = "";
+
     public VillageData(
             String villageId,
             String name,
@@ -109,6 +116,36 @@ public class VillageData {
         this.ownerName = ownerName;
     }
 
+    public int getCachedResidents() {
+        return cachedResidents;
+    }
+
+    public void setCachedResidents(int cachedResidents) {
+        this.cachedResidents = cachedResidents;
+    }
+
+    public boolean hasKnight() {
+        return knightUuid != null && !knightUuid.isEmpty();
+    }
+
+    public String getKnightUuid() {
+        return knightUuid == null ? "" : knightUuid;
+    }
+
+    public String getKnightName() {
+        return knightName == null ? "" : knightName;
+    }
+
+    public void setKnight(String knightUuid, String knightName) {
+        this.knightUuid = knightUuid == null ? "" : knightUuid;
+        this.knightName = knightName == null ? "" : knightName;
+    }
+
+    public void clearKnight() {
+        this.knightUuid = "";
+        this.knightName = "";
+    }
+
     public String getOriginalDocumentId() {
         return originalDocumentId;
     }
@@ -133,6 +170,10 @@ public class VillageData {
             pointsList.add(NbtHelper.fromBlockPos(point));
         }
         nbt.put("Points", pointsList);
+
+        nbt.putInt("CachedResidents", cachedResidents);
+        nbt.putString("KnightUuid", getKnightUuid());
+        nbt.putString("KnightName", getKnightName());
 
         return nbt;
     }
@@ -160,6 +201,12 @@ public class VillageData {
                 ownerName,
                 originalDocumentId
         );
+
+        // Нові поля: у старих світах їх немає, тоді лишаються значення за замовчуванням
+        if (nbt.contains("CachedResidents", NbtElement.INT_TYPE)) {
+            data.setCachedResidents(nbt.getInt("CachedResidents"));
+        }
+        data.setKnight(nbt.getString("KnightUuid"), nbt.getString("KnightName"));
 
         return data;
     }

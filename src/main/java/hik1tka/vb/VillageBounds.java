@@ -1,6 +1,9 @@
 package hik1tka.vb;
 
+import hik1tka.vb.config.VBConfig;
 import hik1tka.vb.item.SettlementProjectItem;
+import hik1tka.vb.realm.KnightLoyalty;
+import hik1tka.vb.territory.TerritoryLoader;
 import hik1tka.vb.registry.ModBlockEntities;
 import hik1tka.vb.registry.ModBlocks;
 import hik1tka.vb.realm.CityFormation;
@@ -61,10 +64,14 @@ public class VillageBounds implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        VBConfig.load();
+
         ModItems.register();
         ModScreenHandlers.registerScreenHandlers();
         ModRecipes.register();
         CityFormation.register();
+        TerritoryLoader.register();
+        KnightLoyalty.register();
         ModBlocks.registerModBlocks();
         ModBlockEntities.registerModBlockEntities();
 
