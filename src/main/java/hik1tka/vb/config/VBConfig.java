@@ -1,0 +1,114 @@
+package hik1tka.vb.config;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import hik1tka.vb.VillageBounds;
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Налаштування мода: файл config/villagebounds.json (створюється при першому запуску).
+ * Нові поля, яких ще нема у файлі, дописуються автоматично зі значеннями за замовчуванням.
+ */
+public final class VBConfig {
+    // ---------------------- чанклоадер території ----------------------
+
+    /** Головний вимикач чанклоадера. */
+    public boolean chunkLoaderEnabled = true;
+
+    /**
+     * Скільки ДОДАТКОВИХ чанків територія може утримувати для одного гравця.
+     * Чанки, що й так завантажені біля гравця (simulation distance), у ліміт не рахуються.
+     */
+    public int maxChunksPerPlayer = 150;
+
+    /** Яку частку площі чанка (0..1) має займати територія з буфером, щоб чанк вважався «нашим». */
+    public double minChunkCoverage = 0.30;
+
+    /** Як часто (у тіках) оновлюється чанклоадер. 20 тіків = 1 секунда. */
+    public int loaderUpdateIntervalTicks = 20;
+
+    /** Через скільки тіків без оновлення закладка чанка зникає сама (захист від «вічних» чанків). */
+    public int ticketExpiryTicks = 100;
+
+    /** 2 = чанк повністю «живий» (жителі ходять). Більше значення вантажить ще й сусідів: дорожче. */
+    public int ticketRadius = 2;
+
+    /** Буфер навколо меж території в блоках (так само, як зона рейдерів). */
+    public double territoryBuffer = 16.0;
+
+    // ---------------------- лояльність і лицар ----------------------
+
+    /** Мінімальна репутація жителя до гравця (ванільні плітки, їх же показує Thief). */
+    public int loyaltyThreshold = 15;
+
+    /** Яка частка дорослих жителів села має любити гравця, щоб він став лицарем (0..1). */
+    public double loyaltyShare = 0.80;
+
+    /** Як часто (у тіках) перевіряється лояльність. */
+    public int loyaltyCheckIntervalTicks = 100;
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static VBConfig instance = new VBConfig();
+
+    public static VBConfig get() {
+        return instance;
+    }
+
+    public static void load() {
+        Path path = FabricLoader.getInstance().getConfigDir().resolve(VillageBounds.MOD_ID + ".json");
+        VBConfig loaded = null;
+        boolean parseFailed = false;
+
+        if (Files.exists(path)) {
+            try (Reader reader = Files.newBufferedReader(path)) {
+                loaded = GSON.fromJson(reader, VBConfig.class);
+            } catch (Exception e) {
+                parseFailed = true;
+                VillageBounds.LOGGER.warn("Не вдалось прочитати {}: {}. Використовую значення за замовчуванням.",
+                        path, e.toString());
+            }
+        }
+
+        if (loaded == null) {
+            loaded = new VBConfig();
+        }
+        loaded.sanitize();
+        instance = loaded;
+
+        // Битий файл не перезаписуємо, щоб не втратити правки гравця
+        if (parseFailed) {
+            return;
+        }
+
+        try (Writer writer = Files.newBufferedWriter(path)) {
+            GSON.toJson(loaded, writer);
+        } catch (IOException e) {
+            VillageBounds.LOGGER.warn("Не вдалось записати {}: {}", path, e.toString());
+        }
+    }
+
+    private void sanitize() {
+        maxChunksPerPlayer = clamp(maxChunksPerPlayer, 1, 4096);
+        minChunkCoverage = clamp(minChunkCoverage, 0.01, 1.0);
+        loaderUpdateIntervalTicks = clamp(loaderUpdateIntervalTicks, 1, 200);
+        ticketRadius = clamp(ticketRadius, 2, 3);
+        ticketExpiryTicks = Math.max(ticketExpiryTicks, loaderUpdateIntervalTicks * 2 + 20);
+        territoryBuffer = clamp(territoryBuffer, 0.0, 128.0);
+        loyaltyShare = clamp(loyaltyShare, 0.01, 1.0);
+        loyaltyCheckIntervalTicks = clamp(loyaltyCheckIntervalTicks, 20, 1200);
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+}
