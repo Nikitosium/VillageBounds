@@ -1,6 +1,7 @@
 package hik1tka.vb;
 
 import hik1tka.vb.item.SettlementProjectItem;
+import hik1tka.vb.realm.RealmState;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.item.ItemStack;
@@ -136,6 +137,12 @@ public class VillageState extends PersistentState {
         if (removed != null) {
             markDirty();
             removeUnusedAnchors(removed.getPoints());
+
+            // Місто, до якого входило село, може розпастись
+            if (server != null) {
+                RealmState.get(server.getOverworld()).onVillageRemoved(villageId);
+            }
+
             return true;
         }
         return false;

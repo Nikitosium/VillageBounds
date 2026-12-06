@@ -44,5 +44,7 @@
   "item.villagebounds.document_folder": "Document Folder",
   "item.villagebounds.portfolio": "Portfolio",
   "screen.villagebounds.document_folder.title": "Folder Contents",
-  "screen.villagebounds.document_folder": "Document Folder"
+  "screen.villagebounds.document_folder": "Document Folder",
+  "tooltip.villagebounds.documents": "Projects: %s/%s",
+  "screen.villagebounds.portfolio": "Portfolio"
 }

@@ -10,6 +10,7 @@ import net.minecraft.registry.Registry;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.Rarity;
 import hik1tka.vb.item.DocumentFolderItem;
+import hik1tka.vb.item.PortfolioItem;
 
 
 public class ModItems {
@@ -17,7 +18,7 @@ public class ModItems {
     // ВАЖЛИВО: Використовуємо твій клас SettlementProjectItem замість звичайного Item
     public static final Item SETTLEMENT_PROJECT = new SettlementProjectItem(new Item.Settings().maxCount(1).rarity(Rarity.RARE));
     public static final Item DOCUMENT_FOLDER = new DocumentFolderItem(new Item.Settings().maxCount(1).rarity(Rarity.RARE));
-    public static final Item PORTFOLIO = new Item(new Item.Settings().maxCount(1).rarity(Rarity.RARE));
+    public static final Item PORTFOLIO = new PortfolioItem(new Item.Settings().maxCount(1).rarity(Rarity.RARE));
     public static final Item COOPER_COIN = new Item(new Item.Settings().maxCount(100).rarity(Rarity.COMMON));
     public static final Item SILVER_COIN = new Item(new Item.Settings().maxCount(100).rarity(Rarity.RARE));
     public static final Item GOLD_COIN = new Item(new Item.Settings().maxCount(100).rarity(Rarity.UNCOMMON));

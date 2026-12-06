@@ -44,5 +44,7 @@
   "item.villagebounds.document_folder": "Папка для документів",
   "item.villagebounds.portfolio": "Портфель",
   "screen.villagebounds.document_folder.title": "Вміст папки",
-  "screen.villagebounds.document_folder": "Папка документів"
+  "screen.villagebounds.document_folder": "Папка документів",
+  "tooltip.villagebounds.documents": "Проєктів: %s/%s",
+  "screen.villagebounds.portfolio": "Портфель"
 }

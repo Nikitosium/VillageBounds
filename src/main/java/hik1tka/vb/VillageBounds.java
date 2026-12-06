@@ -3,6 +3,8 @@ package hik1tka.vb;
 import hik1tka.vb.item.SettlementProjectItem;
 import hik1tka.vb.registry.ModBlockEntities;
 import hik1tka.vb.registry.ModBlocks;
+import hik1tka.vb.realm.CityFormation;
+import hik1tka.vb.recipe.ModRecipes;
 import hik1tka.vb.registry.ModItems;
 import hik1tka.vb.screen.ModScreenHandlers;
 import net.fabricmc.api.ModInitializer;
@@ -61,6 +63,8 @@ public class VillageBounds implements ModInitializer {
     public void onInitialize() {
         ModItems.register();
         ModScreenHandlers.registerScreenHandlers();
+        ModRecipes.register();
+        CityFormation.register();
         ModBlocks.registerModBlocks();
         ModBlockEntities.registerModBlockEntities();
 

@@ -4,7 +4,9 @@ import hik1tka.vb.VillageBounds;
 
 import hik1tka.vb.client.render.VillageBoundsRender;
 import hik1tka.vb.client.commands.VillageBoundsClientCommands;
+import hik1tka.vb.item.ProjectStorage;
 import hik1tka.vb.registry.ModItems;
+import hik1tka.vb.screen.PortfolioScreenHandler;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -61,8 +63,8 @@ public class VillageBoundsClient implements ClientModInitializer {
 
 
         net.minecraft.client.gui.screen.ingame.HandledScreens.register(
-                hik1tka.vb.screen.ModScreenHandlers.DOCUMENT_FOLDER_SCREEN_HANDLER,
-                hik1tka.vb.client.screen.DocumentFolderScreen::new
+                hik1tka.vb.screen.ModScreenHandlers.PORTFOLIO_SCREEN_HANDLER,
+                hik1tka.vb.client.screen.PortfolioScreen::new
         );
     }
 
@@ -95,10 +97,13 @@ public class VillageBoundsClient implements ClientModInitializer {
 
         ItemStack stack = client.player.getMainHandStack();
         boolean hasProjectInHand = stack.isOf(ModItems.SETTLEMENT_PROJECT);
-        boolean isFolderScreenOpen = client.player.currentScreenHandler instanceof hik1tka.vb.screen.DocumentFolderScreenHandler;
+        boolean holdsContainer = ProjectStorage.isContainer(stack);
+        PortfolioScreenHandler portfolioScreen = client.player.currentScreenHandler instanceof PortfolioScreenHandler handler
+                ? handler
+                : null;
 
         // 1. Екстрений вихід, якщо малювати нічого не треба
-        if (!hasProjectInHand && !isFolderScreenOpen) {
+        if (!hasProjectInHand && !holdsContainer && portfolioScreen == null) {
             return;
         }
 
@@ -128,14 +133,36 @@ public class VillageBoundsClient implements ClientModInitializer {
                     VillageBoundsRender.renderSingleVillage(matrix, village);
                 }
             }
-        } else if (isFolderScreenOpen) {
-            for (ClientVillage village : CLIENT_VILLAGES) {
-                VillageBoundsRender.renderSingleVillage(matrix, village);
+        } else if (portfolioScreen != null) {
+            // Відкритий портфель: всі території проєктів, що лежать у ньому
+            for (ItemStack project : portfolioScreen.getStoredProjects()) {
+                renderStoredProject(matrix, project);
+            }
+        } else if (holdsContainer) {
+            // Папка або портфель у руці: всі території, що в ній збережені
+            for (ItemStack project : ProjectStorage.read(stack)) {
+                renderStoredProject(matrix, project);
             }
         }
 
         // 5. Викликаємо очищення сцени
         VillageBoundsRender.endRender(context);
+    }
+
+    private void renderStoredProject(Matrix4f matrix, ItemStack project) {
+        NbtCompound projectNbt = project.getNbt();
+        if (projectNbt == null) {
+            return;
+        }
+
+        if (projectNbt.getBoolean(TAG_PROJECT_ACTIVE)) {
+            VillageBoundsRender.renderCurrentProject(matrix, project);
+        } else if (projectNbt.getBoolean(TAG_PROJECT_USED) && projectNbt.contains(TAG_VILLAGE_ID)) {
+            ClientVillage village = findVillageById(projectNbt.getString(TAG_VILLAGE_ID));
+            if (village != null) {
+                VillageBoundsRender.renderSingleVillage(matrix, village);
+            }
+        }
     }
 
     private ClientVillage findVillageById(String villageId) {

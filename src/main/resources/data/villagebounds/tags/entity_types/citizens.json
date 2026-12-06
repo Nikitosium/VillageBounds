@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:villager",
+    {
+      "id": "guardvillagers:guard",
+      "required": false
+    }
+  ]
+}

@@ -98,13 +98,15 @@ public class VillageBoundsServerCommands {
                                             StringArgumentType.getString(context, "uuid")))));
 
             // Регістр у Brigadier має значення, тому реєструємо обидва варіанти
-            for (String name : new String[]{"RADE"}) {
+            for (String name : new String[]{"RADE", "rade"}) {
                 root.then(CommandManager.literal(name).executes(VillageBoundsServerCommands::startRaid));
             }
 
-            for (String name : new String[]{"SRSP","ShowRadeSpawnPoint"}) {
+            for (String name : new String[]{"SRSP", "srsp", "ShowRadeSpawnPoint", "showradespawnpoint"}) {
                 root.then(CommandManager.literal(name).executes(VillageBoundsServerCommands::showRaidSpawnPoints));
             }
+
+            RealmCommands.attach(root);
 
             dispatcher.register(root);
         });
@@ -159,7 +161,7 @@ public class VillageBoundsServerCommands {
 
         source.sendFeedback(
                 () -> Text.literal("Показую точки спавну рейдерів (" + spawns.size()
-                                + ") 30 секунд. Зелені: винесені з буферної зони, помаранчеві: спавн поза зоною.")
+                        + ") 30 секунд. Зелені: винесені з буферної зони, помаранчеві: спавн поза зоною.")
                         .formatted(Formatting.GOLD),
                 false
         );
