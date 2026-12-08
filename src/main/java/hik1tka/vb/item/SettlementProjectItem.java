@@ -3,6 +3,7 @@ package hik1tka.vb.item;
 import hik1tka.vb.VillageBounds;
 import hik1tka.vb.VillageData;
 import hik1tka.vb.VillageState;
+import hik1tka.vb.config.VBConfig;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
@@ -153,6 +154,17 @@ public class SettlementProjectItem extends Item {
             String existingVillageId = getVillageId(stack);
             String existingDocumentId = getDocumentId(stack);
 
+            // Перевірка меж: не на чужій території і не надто близько до території іншого гравця
+            boolean editing = !existingVillageId.isEmpty() && !existingDocumentId.isEmpty();
+            VillageData editedVillage = editing ? state.getVillageById(existingVillageId) : null;
+            String placementOwner = editedVillage != null ? editedVillage.getOwnerUuid() : user.getUuidAsString();
+
+            VillageState.Placement placement = state.planPlacement(points, placementOwner, editing ? existingVillageId : null);
+            if (!placement.ok()) {
+                user.sendMessage(placementError(placement.status()), true);
+                return TypedActionResult.fail(stack);
+            }
+
             if (!existingVillageId.isEmpty() && !existingDocumentId.isEmpty()) {
                 if (!state.replaceVillageGeometry(existingVillageId, center, points)) {
                     user.sendMessage(Text.translatable("message.villagebounds.edit_save_failed"), true);
@@ -183,6 +195,11 @@ public class SettlementProjectItem extends Item {
                     user.getUuidAsString(),
                     user.getName().getString()
             );
+
+            if (data == null) {
+                user.sendMessage(Text.translatable("message.villagebounds.territory_overlap"), true);
+                return TypedActionResult.fail(stack);
+            }
 
             linkDocument(stack, data, data.getOriginalDocumentId());
             user.sendMessage(Text.translatable("message.villagebounds.saved", name), false);
@@ -220,6 +237,15 @@ public class SettlementProjectItem extends Item {
             return;
         }
 
+        // Території інших гравців: не ближче за заданий радіус
+        String pointOwner = nbt.contains(TAG_OWNER_UUID) && !nbt.getString(TAG_OWNER_UUID).isEmpty()
+                ? nbt.getString(TAG_OWNER_UUID)
+                : player.getUuidAsString();
+        if (VillageState.getServerState(serverWorld).isTooCloseToForeign(pos, pointOwner)) {
+            player.sendMessage(placementError(VillageState.PlacementStatus.TOO_CLOSE_TO_FOREIGN), true);
+            return;
+        }
+
         NbtList points = nbt.getList(TAG_POINTS, NbtElement.COMPOUND_TYPE);
 
         // Обмеження: сегмент між останньою точкою і новою <= 32 блоки
@@ -239,6 +265,14 @@ public class SettlementProjectItem extends Item {
         nbt.put(TAG_POINTS, points);
 
         player.sendMessage(Text.translatable("message.villagebounds.point_added", points.size()), true);
+    }
+
+    private static Text placementError(VillageState.PlacementStatus status) {
+        if (status == VillageState.PlacementStatus.TOO_CLOSE_TO_FOREIGN) {
+            return Text.translatable("message.villagebounds.too_close_to_foreign",
+                    (int) VBConfig.get().foreignTerritoryExclusionRadius);
+        }
+        return Text.translatable("message.villagebounds.territory_overlap");
     }
 
     private boolean isNearPoi(ServerWorld world, BlockPos pos, int maxDistance) {

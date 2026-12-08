@@ -48,6 +48,12 @@ public final class VBConfig {
      */
     public double neighbourSnapDistance = 8.0;
 
+    /**
+     * Територію іншого гравця не можна ставити ближче за цю відстань (у блоках) до чужої.
+     * Перевіряється і при постановці кожного якоря, і при збереженні. 0 = вимкнено.
+     */
+    public double foreignTerritoryExclusionRadius = 500.0;
+
     // ---------------------- лояльність і лицар ----------------------
 
     /** Мінімальна репутація жителя до гравця (ванільні плітки, їх же показує Thief). */
@@ -118,6 +124,7 @@ public final class VBConfig {
         ticketExpiryTicks = Math.max(ticketExpiryTicks, loaderUpdateIntervalTicks * 2 + 20);
         territoryBuffer = clamp(territoryBuffer, 0.0, 128.0);
         neighbourSnapDistance = clamp(neighbourSnapDistance, 0.0, 32.0);
+        foreignTerritoryExclusionRadius = clamp(foreignTerritoryExclusionRadius, 0.0, 5000.0);
         loyaltyShare = clamp(loyaltyShare, 0.01, 1.0);
         loyaltyCheckIntervalTicks = clamp(loyaltyCheckIntervalTicks, 20, 1200);
         jobSiteLinkIntervalTicks = clamp(jobSiteLinkIntervalTicks, 2, 100);

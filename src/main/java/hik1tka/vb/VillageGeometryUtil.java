@@ -516,4 +516,305 @@ public final class VillageGeometryUtil {
     private static boolean sameColumn(BlockPos a, BlockPos b) {
         return a.getX() == b.getX() && a.getZ() == b.getZ();
     }
+
+    // ------------------------------------------------------------------
+    // Перевірка перетину територій і вирівнювання стіни, що трохи наїхала на сусіда
+    // ------------------------------------------------------------------
+
+    /** Наскільки (блоків) стіна може заходити на сусіда, і це ще вважається дотиком, а не перетином. */
+    public static final double TOUCH_TOLERANCE = 2.0;
+
+    /**
+     * Повний підбір межі нової території відносно сусідніх:
+     * 1) вершини поблизу меж сусідів притягуються до них (snapToNeighbours);
+     * 2) стіна, що трохи наїхала на сусіда (до maxDepth блоків), обходить його кутами по його межі;
+     * 3) перевірка: території не повинні перетинатися.
+     *
+     * @return готові вершини або null, якщо територія лягає на територію сусіда і виправити це не можна
+     */
+    public static List<BlockPos> fitToNeighbours(List<BlockPos> points, List<List<BlockPos>> neighbours, double maxDepth) {
+        List<BlockPos> result = snapToNeighbours(points, neighbours, maxDepth);
+
+        if (neighbours == null) {
+            return result;
+        }
+
+        for (List<BlockPos> ring : neighbours) {
+            if (ring == null || ring.size() < 3) {
+                continue;
+            }
+
+            result = levelEncroachment(result, ring, maxDepth);
+            if (result == null) {
+                return null;
+            }
+        }
+
+        for (List<BlockPos> ring : neighbours) {
+            if (ring != null && ring.size() >= 3 && overlapDepthXZ(result, ring) > TOUCH_TOLERANCE) {
+                return null;
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * Ділянки стін, що заходять у сусіда на глибину від TOUCH_TOLERANCE до maxDepth, замінюються
+     * шляхом по межі сусіда (додаються його кути). Глибше за maxDepth, або коли вершина сама
+     * всередині сусіда, повертає null (виправити автоматично не можна).
+     */
+    private static List<BlockPos> levelEncroachment(List<BlockPos> poly, List<BlockPos> ring, double maxDepth) {
+        int m = ring.size();
+        double[] cum = cumulativeLengths(ring);
+        double perimeter = cum[m];
+
+        if (perimeter <= 1.0E-9) {
+            return poly;
+        }
+
+        int size = poly.size();
+        List<BlockPos> out = new ArrayList<>();
+
+        for (int i = 0; i < size; i++) {
+            BlockPos a = poly.get(i);
+            BlockPos b = poly.get((i + 1) % size);
+            out.add(a);
+
+            double ax = a.getX() + 0.5, az = a.getZ() + 0.5;
+            double bx = b.getX() + 0.5, bz = b.getZ() + 0.5;
+            int steps = Math.max(1, (int) Math.ceil(Math.hypot(bx - ax, bz - az)));
+
+            int runStart = -1;
+            double runMax = 0.0;
+
+            for (int k = 0; k <= steps; k++) {
+                double t = (double) k / steps;
+                double depth = depthInside(ax + (bx - ax) * t, az + (bz - az) * t, ring);
+                boolean inside = depth > TOUCH_TOLERANCE;
+
+                if (inside) {
+                    if (runStart < 0) {
+                        runStart = k;
+                    }
+                    runMax = Math.max(runMax, depth);
+                }
+
+                if (runStart >= 0 && (!inside || k == steps)) {
+                    int runEnd = inside ? k : k - 1;
+
+                    if (runMax > maxDepth || runStart == 0 || runEnd == steps) {
+                        return null;
+                    }
+
+                    double te = (double) (runStart - 1) / steps;
+                    double tx = (double) (runEnd + 1) / steps;
+                    double[] entryHit = nearestOnRing(ax + (bx - ax) * te, az + (bz - az) * te, ring, cum);
+                    double[] exitHit = nearestOnRing(ax + (bx - ax) * tx, az + (bz - az) * tx, ring, cum);
+
+                    BlockPos entry = new BlockPos((int) Math.floor(entryHit[0]), a.getY(), (int) Math.floor(entryHit[1]));
+                    BlockPos exit = new BlockPos((int) Math.floor(exitHit[0]), a.getY(), (int) Math.floor(exitHit[1]));
+
+                    out.add(entry);
+                    addRingVerticesBetween(out, ring, cum, perimeter, entryHit[3], exitHit[3], entry, exit, maxDepth);
+                    out.add(exit);
+
+                    runStart = -1;
+                    runMax = 0.0;
+                }
+            }
+        }
+
+        List<BlockPos> cleaned = removeConsecutiveDuplicates(out);
+        return cleaned.size() >= 3 ? cleaned : null;
+    }
+
+    /**
+     * Наскільки глибоко (блоків) один полігон заходить у другий. 0 = лише торкаються або не перетинаються.
+     * Перевіряються межі обох полігонів і по одній внутрішній точці (для збігу або повного вкладення).
+     */
+    public static double overlapDepthXZ(List<BlockPos> a, List<BlockPos> b) {
+        if (!boundingBoxesOverlap(a, b)) {
+            return 0.0;
+        }
+
+        double depth = Math.max(boundaryDepthInside(a, b), boundaryDepthInside(b, a));
+
+        double[] insideA = interiorPoint(a);
+        if (insideA != null) {
+            depth = Math.max(depth, depthInside(insideA[0], insideA[1], b));
+        }
+
+        double[] insideB = interiorPoint(b);
+        if (insideB != null) {
+            depth = Math.max(depth, depthInside(insideB[0], insideB[1], a));
+        }
+
+        return depth;
+    }
+
+    /** Найкоротша відстань між двома полігонами в блоках; 0, якщо вони перетинаються або один у другому. */
+    public static double minDistanceBetweenPolygonsXZ(List<BlockPos> a, List<BlockPos> b) {
+        int n = a.size();
+        int m = b.size();
+
+        for (int i = 0; i < n; i++) {
+            BlockPos a1 = a.get(i);
+            BlockPos a2 = a.get((i + 1) % n);
+
+            for (int j = 0; j < m; j++) {
+                BlockPos b1 = b.get(j);
+                BlockPos b2 = b.get((j + 1) % m);
+
+                if (segmentsIntersect(a1, a2, b1, b2)) {
+                    return 0.0;
+                }
+            }
+        }
+
+        if (isPointInsidePolygonXZ(a.get(0).getX() + 0.5, a.get(0).getZ() + 0.5, b)
+                || isPointInsidePolygonXZ(b.get(0).getX() + 0.5, b.get(0).getZ() + 0.5, a)) {
+            return 0.0;
+        }
+
+        double min = Double.MAX_VALUE;
+
+        for (BlockPos p : a) {
+            min = Math.min(min, minDistanceToPolygonEdgesXZ(p.getX() + 0.5, p.getZ() + 0.5, b));
+        }
+        for (BlockPos p : b) {
+            min = Math.min(min, minDistanceToPolygonEdgesXZ(p.getX() + 0.5, p.getZ() + 0.5, a));
+        }
+
+        return min;
+    }
+
+    private static double[] cumulativeLengths(List<BlockPos> ring) {
+        int m = ring.size();
+        double[] cum = new double[m + 1];
+
+        for (int k = 0; k < m; k++) {
+            BlockPos a = ring.get(k);
+            BlockPos b = ring.get((k + 1) % m);
+            cum[k + 1] = cum[k] + Math.hypot(b.getX() - a.getX(), b.getZ() - a.getZ());
+        }
+
+        return cum;
+    }
+
+    /** Глибина точки всередині полігона (відстань до межі); 0, якщо точка зовні. */
+    private static double depthInside(double x, double z, List<BlockPos> polygon) {
+        return isPointInsidePolygonXZ(x, z, polygon)
+                ? minDistanceToPolygonEdgesXZ(x, z, polygon)
+                : 0.0;
+    }
+
+    /** Найбільша глибина, на яку межа полігона a заходить у полігон b (крок вибірки 1 блок). */
+    private static double boundaryDepthInside(List<BlockPos> a, List<BlockPos> b) {
+        double max = 0.0;
+        int n = a.size();
+
+        for (int i = 0; i < n; i++) {
+            BlockPos p = a.get(i);
+            BlockPos q = a.get((i + 1) % n);
+
+            double px = p.getX() + 0.5, pz = p.getZ() + 0.5;
+            double qx = q.getX() + 0.5, qz = q.getZ() + 0.5;
+            int steps = Math.max(1, (int) Math.ceil(Math.hypot(qx - px, qz - pz)));
+
+            for (int k = 0; k <= steps; k++) {
+                double t = (double) k / steps;
+                max = Math.max(max, depthInside(px + (qx - px) * t, pz + (qz - pz) * t, b));
+            }
+        }
+
+        return max;
+    }
+
+    /** Точка всередині полігона (середина найширшого проміжку на горизонталі через його центр) або null. */
+    private static double[] interiorPoint(List<BlockPos> polygon) {
+        double minZ = Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+
+        for (BlockPos p : polygon) {
+            minZ = Math.min(minZ, p.getZ() + 0.5);
+            maxZ = Math.max(maxZ, p.getZ() + 0.5);
+        }
+
+        double z = (minZ + maxZ) / 2.0 + 0.137;
+        List<Double> xs = new ArrayList<>();
+        int size = polygon.size();
+
+        for (int i = 0, j = size - 1; i < size; j = i++) {
+            double zi = polygon.get(i).getZ() + 0.5;
+            double zj = polygon.get(j).getZ() + 0.5;
+
+            if ((zi > z) != (zj > z)) {
+                double xi = polygon.get(i).getX() + 0.5;
+                double xj = polygon.get(j).getX() + 0.5;
+                xs.add(xi + (z - zi) * (xj - xi) / (zj - zi));
+            }
+        }
+
+        xs.sort(Double::compare);
+
+        double bestWidth = 0.0;
+        double bestX = Double.NaN;
+
+        for (int i = 0; i + 1 < xs.size(); i += 2) {
+            double width = xs.get(i + 1) - xs.get(i);
+            if (width > bestWidth) {
+                bestWidth = width;
+                bestX = (xs.get(i) + xs.get(i + 1)) / 2.0;
+            }
+        }
+
+        return Double.isNaN(bestX) ? null : new double[]{bestX, z};
+    }
+
+    private static boolean boundingBoxesOverlap(List<BlockPos> a, List<BlockPos> b) {
+        int aMinX = Integer.MAX_VALUE, aMaxX = Integer.MIN_VALUE, aMinZ = Integer.MAX_VALUE, aMaxZ = Integer.MIN_VALUE;
+        int bMinX = Integer.MAX_VALUE, bMaxX = Integer.MIN_VALUE, bMinZ = Integer.MAX_VALUE, bMaxZ = Integer.MIN_VALUE;
+
+        for (BlockPos p : a) {
+            aMinX = Math.min(aMinX, p.getX());
+            aMaxX = Math.max(aMaxX, p.getX());
+            aMinZ = Math.min(aMinZ, p.getZ());
+            aMaxZ = Math.max(aMaxZ, p.getZ());
+        }
+        for (BlockPos p : b) {
+            bMinX = Math.min(bMinX, p.getX());
+            bMaxX = Math.max(bMaxX, p.getX());
+            bMinZ = Math.min(bMinZ, p.getZ());
+            bMaxZ = Math.max(bMaxZ, p.getZ());
+        }
+
+        return aMinX <= bMaxX && bMinX <= aMaxX && aMinZ <= bMaxZ && bMinZ <= aMaxZ;
+    }
+
+    /** Відрізки a1-a2 і b1-b2 перетинаються або торкаються (площина XZ). */
+    private static boolean segmentsIntersect(BlockPos a1, BlockPos a2, BlockPos b1, BlockPos b2) {
+        long d1 = cross(b1, b2, a1);
+        long d2 = cross(b1, b2, a2);
+        long d3 = cross(a1, a2, b1);
+        long d4 = cross(a1, a2, b2);
+
+        if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+            return true;
+        }
+
+        return (d1 == 0 && onSegment(b1, b2, a1))
+                || (d2 == 0 && onSegment(b1, b2, a2))
+                || (d3 == 0 && onSegment(a1, a2, b1))
+                || (d4 == 0 && onSegment(a1, a2, b2));
+    }
+
+    private static long cross(BlockPos a, BlockPos b, BlockPos c) {
+        return (long) (b.getX() - a.getX()) * (c.getZ() - a.getZ())
+                - (long) (b.getZ() - a.getZ()) * (c.getX() - a.getX());
+    }
+
+    private static boolean onSegment(BlockPos a, BlockPos b, BlockPos p) {
+        return Math.min(a.getX(), b.getX()) <= p.getX() && p.getX() <= Math.max(a.getX(), b.getX())
+                && Math.min(a.getZ(), b.getZ()) <= p.getZ() && p.getZ() <= Math.max(a.getZ(), b.getZ());
+    }
 }

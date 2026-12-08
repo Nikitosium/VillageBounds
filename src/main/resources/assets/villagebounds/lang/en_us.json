@@ -38,6 +38,8 @@
   "message.villagebounds.edit_save_failed": "Failed to save borders",
   "message.villagebounds.too_far_from_poi": "Anchor must be within 24 blocks of a POI",
   "message.villagebounds.segment_too_long": "Max segment length is 32 blocks",
+  "message.villagebounds.territory_overlap": "Territory overlaps another territory and cannot be adjusted",
+  "message.villagebounds.too_close_to_foreign": "Too close to another player's territory: at least %s blocks required",
   "screen.villagebounds.manage.village_id": "Village ID: %s",
   "screen.villagebounds.manage.owner": "Owner: %s",
   "screen.villagebounds.manage.document": "Document: %s",

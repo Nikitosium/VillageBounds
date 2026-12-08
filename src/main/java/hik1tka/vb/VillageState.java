@@ -70,8 +70,13 @@ public class VillageState extends PersistentState {
             String ownerUuid,
             String ownerName
     ) {
-        // Межа нової території лягає впритик до меж сусідніх і повторює їхню форму
-        List<BlockPos> fitted = settleOnGround(snapToNeighbours(points, null), points);
+        // Межа нової території лягає впритик до меж сусідніх і повторює їхню форму;
+        // якщо територія лягає на чужу або надто близько до території іншого гравця, не створюємо її
+        Placement placement = planPlacement(points, ownerUuid, null);
+        if (!placement.ok()) {
+            return null;
+        }
+        List<BlockPos> fitted = settleOnGround(placement.points(), points);
 
         VillageData data = VillageData.createNew(name, center, fitted, ownerUuid, ownerName);
         villages.put(data.getVillageId(), data);
@@ -163,11 +168,29 @@ public class VillageState extends PersistentState {
         }
     }
 
+    public enum PlacementStatus {
+        OK,
+        /** Територія лягає на територію іншого села і виправити це не можна. */
+        OVERLAP,
+        /** Територія ближче за дозволений радіус до території іншого гравця. */
+        TOO_CLOSE_TO_FOREIGN
+    }
+
+    public record Placement(PlacementStatus status, List<BlockPos> points) {
+        public boolean ok() {
+            return status == PlacementStatus.OK;
+        }
+    }
+
     /**
-     * Притягує вершини до меж інших територій (крім ignoreVillageId, якщо він заданий).
-     * Відстань прилягання береться з конфігу (neighbourSnapDistance).
+     * Перевіряє нову територію (або змінену геометрію) і підбирає її межу:
+     * 1) чужа територія ближче за foreignTerritoryExclusionRadius, то TOO_CLOSE_TO_FOREIGN;
+     * 2) межа лягає впритик до сусідніх територій (будь-яких власників), стіна, що трохи наїхала,
+     *    обходить сусіда кутами; якщо територія лягає на сусіда глибше, то OVERLAP.
+     * ignoreVillageId: село, яке редагується (саме з собою не порівнюється).
      */
-    private List<BlockPos> snapToNeighbours(List<BlockPos> points, String ignoreVillageId) {
+    public Placement planPlacement(List<BlockPos> points, String ownerUuid, String ignoreVillageId) {
+        VBConfig config = VBConfig.get();
         List<List<BlockPos>> neighbours = new ArrayList<>();
 
         for (VillageData other : villages.values()) {
@@ -176,12 +199,47 @@ public class VillageState extends PersistentState {
             }
 
             List<BlockPos> polygon = other.getEffectivePoints();
-            if (polygon != null && polygon.size() >= 3) {
-                neighbours.add(polygon);
+            if (polygon == null || polygon.size() < 3) {
+                continue;
+            }
+
+            boolean foreign = !other.getOwnerUuid().equals(ownerUuid);
+            if (foreign && config.foreignTerritoryExclusionRadius > 0.0
+                    && VillageGeometryUtil.minDistanceBetweenPolygonsXZ(points, polygon) < config.foreignTerritoryExclusionRadius) {
+                return new Placement(PlacementStatus.TOO_CLOSE_TO_FOREIGN, points);
+            }
+
+            neighbours.add(polygon);
+        }
+
+        List<BlockPos> fitted = VillageGeometryUtil.fitToNeighbours(points, neighbours, config.neighbourSnapDistance);
+        if (fitted == null) {
+            return new Placement(PlacementStatus.OVERLAP, points);
+        }
+
+        return new Placement(PlacementStatus.OK, fitted);
+    }
+
+    /** Чи ця точка ближче за дозволений радіус до території іншого гравця (для миттєвої відмови при постановці якоря). */
+    public boolean isTooCloseToForeign(BlockPos pos, String ownerUuid) {
+        double radius = VBConfig.get().foreignTerritoryExclusionRadius;
+        if (radius <= 0.0) {
+            return false;
+        }
+
+        for (VillageData data : villages.values()) {
+            if (data.getOwnerUuid().equals(ownerUuid)) {
+                continue;
+            }
+
+            List<BlockPos> polygon = data.getEffectivePoints();
+            if (polygon != null && polygon.size() >= 3
+                    && VillageGeometryUtil.isInsideOrNearPolygon(pos, polygon, radius)) {
+                return true;
             }
         }
 
-        return VillageGeometryUtil.snapToNeighbours(points, neighbours, VBConfig.get().neighbourSnapDistance);
+        return false;
     }
 
     public VillageData getVillageById(String villageId) {
@@ -217,7 +275,11 @@ public class VillageState extends PersistentState {
         List<BlockPos> oldPoints = new ArrayList<>(data.getPoints());
 
         // Межа лягає впритик до сусідніх територій (саму себе не враховуємо)
-        List<BlockPos> fitted = settleOnGround(snapToNeighbours(newPoints, villageId), newPoints);
+        Placement placement = planPlacement(newPoints, data.getOwnerUuid(), villageId);
+        if (!placement.ok()) {
+            return false;
+        }
+        List<BlockPos> fitted = settleOnGround(placement.points(), newPoints);
 
         data.setCenter(newCenter);
         data.setPoints(fitted);
