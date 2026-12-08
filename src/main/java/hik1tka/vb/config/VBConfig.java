@@ -53,6 +53,17 @@ public final class VBConfig {
     /** Як часто (у тіках) перевіряється лояльність. */
     public int loyaltyCheckIntervalTicks = 100;
 
+    // ---------------------- лінії робочих місць ----------------------
+
+    /** Показувати лінію з партіклів від робочого місця до жителя (коли гравець дивиться на території). */
+    public boolean jobSiteLinksEnabled = true;
+
+    /** Як часто (у тіках) малюються лінії. Частинки живуть недовго, тож більше значення дає переривчасту лінію. */
+    public int jobSiteLinkIntervalTicks = 10;
+
+    /** У якому радіусі навколо гравця шукати жителів із робочим місцем (блоків). */
+    public int jobSiteLinkRadius = 48;
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static VBConfig instance = new VBConfig();
 
@@ -102,6 +113,8 @@ public final class VBConfig {
         territoryBuffer = clamp(territoryBuffer, 0.0, 128.0);
         loyaltyShare = clamp(loyaltyShare, 0.01, 1.0);
         loyaltyCheckIntervalTicks = clamp(loyaltyCheckIntervalTicks, 20, 1200);
+        jobSiteLinkIntervalTicks = clamp(jobSiteLinkIntervalTicks, 2, 100);
+        jobSiteLinkRadius = clamp(jobSiteLinkRadius, 8, 128);
     }
 
     private static int clamp(int value, int min, int max) {

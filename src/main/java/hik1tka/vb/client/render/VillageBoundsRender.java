@@ -5,7 +5,15 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import hik1tka.vb.VillageGeometryUtil;
 import hik1tka.vb.VillageSpawnRules;
 import hik1tka.vb.client.VillageBoundsClient;
+import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.village.VillagerProfession;
+import net.minecraft.world.poi.PointOfInterestType;
+import net.minecraft.world.poi.PointOfInterestTypes;
 import net.minecraft.client.render.*;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.ItemStack;
@@ -35,11 +43,16 @@ public class VillageBoundsRender {
     private static final int SPECIAL_SCAN_VERTICAL = 8;
 
     private static final List<BlockPos> cachedSpecial = new ArrayList<>();
+    private static final List<BlockPos> cachedJobSites = new ArrayList<>();
+
+    /** POI-тип -> чи є він робочим місцем якоїсь професії. Рахується один раз на тип. */
+    private static final Map<RegistryEntry<PointOfInterestType>, Boolean> JOB_SITE_TYPES = new HashMap<>();
     private static long lastSpecialScanTime = Long.MIN_VALUE;
 
-    // Кеш готової геометрії буферних зон
-    private static final Map<List<BlockPos>, BufferGeometry> BUFFER_CACHE =
-            new HashMap<>();
+    // Кеш готової геометрії буферних зон. Межа кожного села залежить від усіх інших сіл
+    // (де зони перетинаються, стіну ховаємо), тому кеш один на весь набір територій.
+    private static List<List<BlockPos>> bufferCacheKey = List.of();
+    private static List<BufferGeometry> bufferCacheValue = List.of();
 
     private static final int MAX_BUFFER_CACHE_SIZE = 128;
 
@@ -132,10 +145,12 @@ public class VillageBoundsRender {
 
         if (client.player == null || client.world == null) {
             cachedSpecial.clear();
+            cachedJobSites.clear();
             return;
         }
 
         cachedSpecial.clear();
+        cachedJobSites.clear();
 
         BlockPos playerPos = client.player.getBlockPos();
 
@@ -149,19 +164,44 @@ public class VillageBoundsRender {
 
             var state = client.world.getBlockState(pos);
 
+            if (state.isAir()) {
+                continue;
+            }
+
             if (state.isOf(Blocks.BELL)
                     || state.isIn(BlockTags.BEDS)) {
 
                 cachedSpecial.add(pos.toImmutable());
+            } else if (isJobSite(state)) {
+
+                cachedJobSites.add(pos.toImmutable());
             }
         }
+    }
+
+    /** Блок є робочим місцем (верстак, бочка, кузня тощо) хоча б для однієї професії жителів. */
+    private static boolean isJobSite(BlockState state) {
+        Optional<RegistryEntry<PointOfInterestType>> poi = PointOfInterestTypes.getTypeForState(state);
+
+        if (poi.isEmpty()) {
+            return false;
+        }
+
+        return JOB_SITE_TYPES.computeIfAbsent(poi.get(), entry -> {
+            for (VillagerProfession profession : Registries.VILLAGER_PROFESSION) {
+                if (profession.heldWorkstation().test(entry)) {
+                    return true;
+                }
+            }
+            return false;
+        });
     }
 
     public static void renderSpecialBlocks(
             Matrix4f matrix,
             MinecraftClient client
     ) {
-        if (cachedSpecial.isEmpty() || client.world == null) {
+        if ((cachedSpecial.isEmpty() && cachedJobSites.isEmpty()) || client.world == null) {
             return;
         }
 
@@ -179,22 +219,81 @@ public class VillageBoundsRender {
 
             if (state.isOf(Blocks.BELL)) {
 
-                drawSimpleBox(
+                drawBlockShape(
                         buffer, matrix, pos,
                         1.0f, 0.85f, 0.15f, 0.40f
                 );
 
             } else if (state.isIn(BlockTags.BEDS)) {
 
-                drawSimpleBox(
+                drawBlockShape(
                         buffer, matrix, pos,
                         1.0f, 0.15f, 0.15f, 0.30f
                 );
             }
         }
 
+        // Робочі місця професій: фіолетовим. До жителя, що за ним закріплений,
+        // веде лінія з партіклів (її малює сервер, див. poi/JobSiteLinks).
+        for (BlockPos pos : cachedJobSites) {
+
+            if (isJobSite(client.world.getBlockState(pos))) {
+
+                drawBlockShape(
+                        buffer, matrix, pos,
+                        0.70f, 0.35f, 1.0f, 0.38f
+                );
+            }
+        }
+
         tessellator.draw();
     }
+
+    /**
+     * Підсвічує блок по його справжній формі (дзвін, ліжко, верстак тощо мають не повний куб),
+     * тому підсвітка лягає рівно на модель. Якщо чанк не завантажено, малюється звичайний куб.
+     */
+    private static void drawBlockShape(
+            BufferBuilder buffer,
+            Matrix4f matrix,
+            BlockPos pos,
+            float r,
+            float g,
+            float b,
+            float a
+    ) {
+        ClientWorld world = MinecraftClient.getInstance().world;
+
+        if (world != null) {
+            VoxelShape shape = world.getBlockState(pos).getOutlineShape(world, pos);
+
+            if (!shape.isEmpty()) {
+                final float inflate = SHAPE_INFLATE;
+
+                shape.forEachBox((x1, y1, z1, x2, y2, z2) -> drawFullBox(
+                        buffer, matrix,
+                        (float) (pos.getX() + x1) - inflate,
+                        (float) (pos.getY() + y1) - inflate,
+                        (float) (pos.getZ() + z1) - inflate,
+                        (float) (pos.getX() + x2) + inflate,
+                        (float) (pos.getY() + y2) + inflate,
+                        (float) (pos.getZ() + z2) + inflate,
+                        r, g, b, a
+                ));
+                return;
+            }
+        }
+
+        drawFullBox(
+                buffer, matrix,
+                pos.getX(), pos.getY(), pos.getZ(),
+                pos.getX() + 1.0f, pos.getY() + 1.0f, pos.getZ() + 1.0f,
+                r, g, b, a
+        );
+    }
+
+    /** Трохи роздуваємо коробки, щоб підсвітка не мерехтіла на гранях самої моделі. */
+    private static final float SHAPE_INFLATE = 0.002f;
 
     // =========================================================
     // POINT PILLARS (замість кубиків)
@@ -247,6 +346,104 @@ public class VillageBoundsRender {
     }
 
     // =========================================================
+    // ANCHOR BLOCK HIGHLIGHT
+    // =========================================================
+
+    private static final float ANCHOR_R = 1.00f;
+    private static final float ANCHOR_G = 0.10f;
+    private static final float ANCHOR_B = 0.10f;
+    private static final float ANCHOR_A = 0.55f;
+
+    /** Трохи більше за блок, щоб грані не мерехтіли разом із гранями самого блока. */
+    private static final float ANCHOR_INFLATE = 0.003f;
+
+    /**
+     * Червоний куб на блоці під кожним якорем. На відміну від решти геометрії,
+     * тут depth test увімкнено: куб видно тільки там, де сам блок видно,
+     * крізь стіни й землю він не просвічує. Глибину не пишемо, щоб не заважати стінам.
+     */
+    private static void renderAnchorBlocks(Matrix4f matrix, List<BlockPos> anchors) {
+        if (anchors.isEmpty()) {
+            return;
+        }
+
+        Tessellator tessellator = Tessellator.getInstance();
+        BufferBuilder buffer = tessellator.getBuffer();
+
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthFunc(515); // GL_LEQUAL
+        RenderSystem.depthMask(false);
+
+        buffer.begin(
+                VertexFormat.DrawMode.QUADS,
+                VertexFormats.POSITION_COLOR
+        );
+
+        for (BlockPos anchor : anchors) {
+            BlockPos below = anchor.down();
+
+            drawFullBox(
+                    buffer, matrix,
+                    below.getX() - ANCHOR_INFLATE,
+                    below.getY() - ANCHOR_INFLATE,
+                    below.getZ() - ANCHOR_INFLATE,
+                    below.getX() + 1.0f + ANCHOR_INFLATE,
+                    below.getY() + 1.0f + ANCHOR_INFLATE,
+                    below.getZ() + 1.0f + ANCHOR_INFLATE,
+                    ANCHOR_R, ANCHOR_G, ANCHOR_B, ANCHOR_A
+            );
+        }
+
+        tessellator.draw();
+
+        RenderSystem.depthMask(true);
+        RenderSystem.disableDepthTest();
+    }
+
+    /** Куб з усіма шістьма гранями (drawSimpleBox верх і низ не малює). */
+    private static void drawFullBox(
+            BufferBuilder buffer,
+            Matrix4f matrix,
+            float x1, float y1, float z1,
+            float x2, float y2, float z2,
+            float r, float g, float b, float a
+    ) {
+        // низ
+        buffer.vertex(matrix, x1, y1, z1).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y1, z1).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y1, z2).color(r, g, b, a).next();
+        buffer.vertex(matrix, x1, y1, z2).color(r, g, b, a).next();
+
+        // верх
+        buffer.vertex(matrix, x1, y2, z1).color(r, g, b, a).next();
+        buffer.vertex(matrix, x1, y2, z2).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y2, z2).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y2, z1).color(r, g, b, a).next();
+
+        // північ і південь
+        buffer.vertex(matrix, x1, y1, z1).color(r, g, b, a).next();
+        buffer.vertex(matrix, x1, y2, z1).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y2, z1).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y1, z1).color(r, g, b, a).next();
+
+        buffer.vertex(matrix, x1, y1, z2).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y1, z2).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y2, z2).color(r, g, b, a).next();
+        buffer.vertex(matrix, x1, y2, z2).color(r, g, b, a).next();
+
+        // захід і схід
+        buffer.vertex(matrix, x1, y1, z1).color(r, g, b, a).next();
+        buffer.vertex(matrix, x1, y1, z2).color(r, g, b, a).next();
+        buffer.vertex(matrix, x1, y2, z2).color(r, g, b, a).next();
+        buffer.vertex(matrix, x1, y2, z1).color(r, g, b, a).next();
+
+        buffer.vertex(matrix, x2, y1, z1).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y2, z1).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y2, z2).color(r, g, b, a).next();
+        buffer.vertex(matrix, x2, y1, z2).color(r, g, b, a).next();
+    }
+
+    // =========================================================
     // CURRENT PROJECT
     // =========================================================
 
@@ -295,6 +492,8 @@ public class VillageBoundsRender {
 
         tessellator.draw();
 
+        renderAnchorBlocks(matrix, points);
+
         if (points.size() >= 2) {
 
             WallYRange range = computeWallYRange(points);
@@ -334,7 +533,7 @@ public class VillageBoundsRender {
                     VertexFormats.POSITION_COLOR
             );
 
-            drawSimpleBox(
+            drawBlockShape(
                     buffer, matrix, center,
                     0.20f, 0.60f, 1.00f, 0.45f
             );
@@ -384,7 +583,7 @@ public class VillageBoundsRender {
                 VertexFormats.POSITION_COLOR
         );
 
-        drawSimpleBox(
+        drawBlockShape(
                 buffer, matrix, village.center(),
                 0.20f, 0.60f, 1.00f, 0.35f
         );
@@ -405,6 +604,8 @@ public class VillageBoundsRender {
         }
 
         tessellator.draw();
+
+        renderAnchorBlocks(matrix, pillarPoints);
 
         // Стіни малюємо по полігону без піків: це та сама територія,
         // що рахується в логіці й від якої будується жовтий буфер.
@@ -443,36 +644,14 @@ public class VillageBoundsRender {
 
     public static void renderBufferZones(Matrix4f matrix) {
 
+        List<BufferGeometry> geometries = getBufferGeometries();
+
         Tessellator tessellator = Tessellator.getInstance();
         BufferBuilder buffer = tessellator.getBuffer();
 
         boolean started = false;
 
-        for (VillageBoundsClient.ClientVillage village
-                : VillageBoundsClient.CLIENT_VILLAGES) {
-
-            List<BlockPos> rawPoints = village.points();
-
-            if (rawPoints.size() < 3) {
-                continue;
-            }
-
-            // Ключ кешу: геометрія перераховується тільки
-            // якщо змінилися точки території.
-            List<BlockPos> key = List.copyOf(rawPoints);
-
-            BufferGeometry geometry = BUFFER_CACHE.get(key);
-
-            if (geometry == null) {
-
-                geometry = buildBufferGeometry(rawPoints);
-
-                if (BUFFER_CACHE.size() >= MAX_BUFFER_CACHE_SIZE) {
-                    BUFFER_CACHE.clear();
-                }
-
-                BUFFER_CACHE.put(key, geometry);
-            }
+        for (BufferGeometry geometry : geometries) {
 
             if (geometry.segments().isEmpty()) {
                 continue;
@@ -511,6 +690,49 @@ public class VillageBoundsRender {
         }
     }
 
+    /**
+     * Геометрія буферів усіх сіл. Перераховується лише коли змінився набір територій:
+     * для кожного села береться зовнішня межа його зони, з якої вирізано все,
+     * що лежить усередині зони будь-якого іншого села.
+     */
+    private static List<BufferGeometry> getBufferGeometries() {
+
+        List<List<BlockPos>> key = new ArrayList<>();
+
+        for (VillageBoundsClient.ClientVillage village
+                : VillageBoundsClient.CLIENT_VILLAGES) {
+
+            if (village.points().size() >= 3) {
+                key.add(List.copyOf(village.points()));
+            }
+        }
+
+        if (key.equals(bufferCacheKey)) {
+            return bufferCacheValue;
+        }
+
+        List<List<BlockPos>> polygons = new ArrayList<>(key.size());
+
+        for (List<BlockPos> rawPoints : key) {
+            polygons.add(VillageGeometryUtil.removeSpikes(rawPoints));
+        }
+
+        List<BufferGeometry> result = new ArrayList<>(key.size());
+
+        for (int i = 0; i < key.size(); i++) {
+
+            List<List<BlockPos>> others = new ArrayList<>(polygons);
+            others.remove(i);
+
+            result.add(buildBufferGeometry(key.get(i), others));
+        }
+
+        bufferCacheKey = key;
+        bufferCacheValue = result;
+
+        return result;
+    }
+
     // =========================================================
     // BUFFER GEOMETRY CACHE GENERATION
     // =========================================================
@@ -520,12 +742,15 @@ public class VillageBoundsRender {
      * 1) прибираємо піки;
      * 2) зсуваємо кожне ребро назовні на N, на опуклих вершинах додаємо дугу;
      * 3) відсікаємо зайве: лишаємо тільки ті шматки, що лежать поза полігоном
-     *    і не ближче N до жодного ребра.
+     *    і не ближче N до жодного ребра;
+     * 4) лишаємо тільки зовнішню межу: без «внутрішніх» кілець усередині
+     *    замкнутих петель і без ділянок, що потрапили в зону іншого села.
      * Крок 3 використовує ту саму відстань, що й серверна логіка спавну,
      * тому видима стіна збігається з реальною зоною навіть на вузьких вирізах.
      */
     private static BufferGeometry buildBufferGeometry(
-            List<BlockPos> rawPoints
+            List<BlockPos> rawPoints,
+            List<List<BlockPos>> otherPolygons
     ) {
         List<BlockPos> polygon = VillageGeometryUtil.removeSpikes(rawPoints);
 
@@ -540,6 +765,12 @@ public class VillageBoundsRender {
             polygon = new ArrayList<>(polygon);
             Collections.reverse(polygon);
         }
+
+        BufferFilter filter = new BufferFilter(
+                polygon,
+                otherPolygons,
+                new ExteriorMask(polygon)
+        );
 
         int n = points.size();
         double bufferSize = VillageSpawnRules.RAIDER_OUTER_BUFFER;
@@ -566,7 +797,7 @@ public class VillageBoundsRender {
         // Зсунуті ребра: повністю, зайве відріже фільтр
         for (int i = 0; i < n; i++) {
             addFilteredSegment(
-                    segments, polygon,
+                    segments, filter,
                     offsetStart[i].x(), offsetStart[i].z(),
                     offsetEnd[i].x(), offsetEnd[i].z()
             );
@@ -600,7 +831,7 @@ public class VillageBoundsRender {
 
             for (WallSegment piece : arc) {
                 addFilteredSegment(
-                        segments, polygon,
+                        segments, filter,
                         piece.x1(), piece.z1(),
                         piece.x2(), piece.z2()
                 );
@@ -616,20 +847,174 @@ public class VillageBoundsRender {
     private static final double FILTER_STEP = 0.5D;
     private static final double BOUNDARY_EPS = 0.05D;
 
-    /** Точка лежить на справжній межі зони: поза полігоном і на відстані >= N від ребер. */
-    private static boolean isOnBufferBoundary(double x, double z, List<BlockPos> polygon) {
+    /** Усе, що потрібно, щоб вирішити, чи малювати точку межі буфера цього села. */
+    private record BufferFilter(
+            List<BlockPos> polygon,
+            List<List<BlockPos>> others,
+            ExteriorMask mask
+    ) {
+    }
+
+    /**
+     * Точка лежить на справжній зовнішній межі зони: поза полігоном, на відстані >= N від ребер,
+     * не всередині зони іншого села і з боку «назовні» (а не в замкненій порожнині).
+     */
+    private static boolean isOnBufferBoundary(double x, double z, BufferFilter filter) {
+        List<BlockPos> polygon = filter.polygon();
+
         if (VillageGeometryUtil.isPointInsidePolygonXZ(x, z, polygon)) {
             return false;
         }
 
+        if (VillageGeometryUtil.minDistanceToPolygonEdgesXZ(x, z, polygon)
+                < VillageSpawnRules.RAIDER_OUTER_BUFFER - BOUNDARY_EPS) {
+            return false;
+        }
+
+        for (List<BlockPos> other : filter.others()) {
+            if (isStrictlyInsideZone(x, z, other)) {
+                return false;
+            }
+        }
+
+        return filter.mask().isNearExterior(x, z);
+    }
+
+    /** Точка всередині чужого села або його буфера (суворо: збіг меж не рахується). */
+    private static boolean isStrictlyInsideZone(double x, double z, List<BlockPos> polygon) {
+        if (polygon.size() < 3) {
+            return false;
+        }
+
+        double buffer = VillageSpawnRules.RAIDER_OUTER_BUFFER;
+
+        if (!VillageGeometryUtil.isInsideExpandedBoundsXZ(x, z, polygon, buffer)) {
+            return false;
+        }
+
+        if (VillageGeometryUtil.isPointInsidePolygonXZ(x, z, polygon)) {
+            return true;
+        }
+
         return VillageGeometryUtil.minDistanceToPolygonEdgesXZ(x, z, polygon)
-                >= VillageSpawnRules.RAIDER_OUTER_BUFFER - BOUNDARY_EPS;
+                < buffer - BOUNDARY_EPS;
+    }
+
+    /**
+     * Растр зони одного села (полігон + буфер) з заливкою «зовні».
+     * Те, що не належить зоні і не досяжне ззовні, це порожнина всередині петлі
+     * (наприклад, у полігона-«вісімки»): її межу не малюємо.
+     */
+    private static final class ExteriorMask {
+        private final int minX;
+        private final int minZ;
+        private final int width;
+        private final int depth;
+        private final boolean[] exterior;
+
+        ExteriorMask(List<BlockPos> polygon) {
+            double buffer = VillageSpawnRules.RAIDER_OUTER_BUFFER;
+
+            double lowX = Double.MAX_VALUE;
+            double lowZ = Double.MAX_VALUE;
+            double highX = -Double.MAX_VALUE;
+            double highZ = -Double.MAX_VALUE;
+
+            for (BlockPos p : polygon) {
+                lowX = Math.min(lowX, p.getX() + 0.5);
+                lowZ = Math.min(lowZ, p.getZ() + 0.5);
+                highX = Math.max(highX, p.getX() + 0.5);
+                highZ = Math.max(highZ, p.getZ() + 0.5);
+            }
+
+            this.minX = (int) Math.floor(lowX - buffer) - 3;
+            this.minZ = (int) Math.floor(lowZ - buffer) - 3;
+            this.width = (int) Math.ceil(highX + buffer) + 3 - minX + 1;
+            this.depth = (int) Math.ceil(highZ + buffer) + 3 - minZ + 1;
+
+            boolean[] inZone = new boolean[width * depth];
+
+            for (int ix = 0; ix < width; ix++) {
+                for (int iz = 0; iz < depth; iz++) {
+
+                    double x = minX + ix + 0.5;
+                    double z = minZ + iz + 0.5;
+
+                    inZone[ix * depth + iz] =
+                            VillageGeometryUtil.isPointInsidePolygonXZ(x, z, polygon)
+                                    || VillageGeometryUtil.minDistanceToPolygonEdgesXZ(x, z, polygon) <= buffer;
+                }
+            }
+
+            this.exterior = new boolean[width * depth];
+
+            // Заливка з усіх клітинок рамки (вони гарантовано поза зоною: запас 3 блоки)
+            ArrayDeque<Integer> queue = new ArrayDeque<>();
+
+            for (int ix = 0; ix < width; ix++) {
+                for (int iz = 0; iz < depth; iz++) {
+                    boolean onEdge = ix == 0 || iz == 0 || ix == width - 1 || iz == depth - 1;
+                    int index = ix * depth + iz;
+
+                    if (onEdge && !inZone[index]) {
+                        exterior[index] = true;
+                        queue.add(index);
+                    }
+                }
+            }
+
+            int[] dx = {1, -1, 0, 0};
+            int[] dz = {0, 0, 1, -1};
+
+            while (!queue.isEmpty()) {
+                int index = queue.poll();
+                int ix = index / depth;
+                int iz = index % depth;
+
+                for (int k = 0; k < 4; k++) {
+                    int nx = ix + dx[k];
+                    int nz = iz + dz[k];
+
+                    if (nx < 0 || nz < 0 || nx >= width || nz >= depth) {
+                        continue;
+                    }
+
+                    int next = nx * depth + nz;
+
+                    if (!inZone[next] && !exterior[next]) {
+                        exterior[next] = true;
+                        queue.add(next);
+                    }
+                }
+            }
+        }
+
+        /** Межа зони завжди між клітинкою зони і сусідньою: шукаємо «зовнішню» клітинку поруч. */
+        boolean isNearExterior(double x, double z) {
+            int cx = (int) Math.floor(x) - minX;
+            int cz = (int) Math.floor(z) - minZ;
+
+            for (int ix = cx - 1; ix <= cx + 1; ix++) {
+                for (int iz = cz - 1; iz <= cz + 1; iz++) {
+
+                    if (ix < 0 || iz < 0 || ix >= width || iz >= depth) {
+                        return true;
+                    }
+
+                    if (exterior[ix * depth + iz]) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
     }
 
     /** Додає лише ті частини відрізка, що лежать на справжній межі; краї уточнюються бісекцією. */
     private static void addFilteredSegment(
             List<WallSegment> out,
-            List<BlockPos> polygon,
+            BufferFilter filter,
             double x1, double z1,
             double x2, double z2
     ) {
@@ -651,7 +1036,7 @@ public class VillageBoundsRender {
             boolean ok = isOnBufferBoundary(
                     x1 + (x2 - x1) * t,
                     z1 + (z2 - z1) * t,
-                    polygon
+                    filter
             );
 
             if (i == 0) {
@@ -666,7 +1051,7 @@ public class VillageBoundsRender {
                     boolean midOk = isOnBufferBoundary(
                             x1 + (x2 - x1) * mid,
                             z1 + (z2 - z1) * mid,
-                            polygon
+                            filter
                     );
 
                     if (midOk == prevOk) {
