@@ -42,6 +42,12 @@ public final class VBConfig {
     /** Буфер навколо меж території в блоках (так само, як зона рейдерів). */
     public double territoryBuffer = 16.0;
 
+    /**
+     * Нова територія прилягає до сусідньої: вершини, що лежать від її межі не далі за цю відстань
+     * (у блоках), притягуються до межі, а стіна між ними повторює форму сусідки. 0 = вимкнено.
+     */
+    public double neighbourSnapDistance = 8.0;
+
     // ---------------------- лояльність і лицар ----------------------
 
     /** Мінімальна репутація жителя до гравця (ванільні плітки, їх же показує Thief). */
@@ -111,6 +117,7 @@ public final class VBConfig {
         ticketRadius = clamp(ticketRadius, 2, 3);
         ticketExpiryTicks = Math.max(ticketExpiryTicks, loaderUpdateIntervalTicks * 2 + 20);
         territoryBuffer = clamp(territoryBuffer, 0.0, 128.0);
+        neighbourSnapDistance = clamp(neighbourSnapDistance, 0.0, 32.0);
         loyaltyShare = clamp(loyaltyShare, 0.01, 1.0);
         loyaltyCheckIntervalTicks = clamp(loyaltyCheckIntervalTicks, 20, 1200);
         jobSiteLinkIntervalTicks = clamp(jobSiteLinkIntervalTicks, 2, 100);

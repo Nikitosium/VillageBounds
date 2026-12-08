@@ -1,5 +1,6 @@
 package hik1tka.vb;
 
+import hik1tka.vb.config.VBConfig;
 import hik1tka.vb.item.SettlementProjectItem;
 import hik1tka.vb.realm.RealmState;
 import net.minecraft.block.Block;
@@ -69,13 +70,118 @@ public class VillageState extends PersistentState {
             String ownerUuid,
             String ownerName
     ) {
-        VillageData data = VillageData.createNew(name, center, points, ownerUuid, ownerName);
+        // Межа нової території лягає впритик до меж сусідніх і повторює їхню форму
+        List<BlockPos> fitted = settleOnGround(snapToNeighbours(points, null), points);
+
+        VillageData data = VillageData.createNew(name, center, fitted, ownerUuid, ownerName);
         villages.put(data.getVillageId(), data);
         markDirty();
 
-        // Піки спрощеного полігона не показуються, тож і їхні якорі зайві
+        // Піки спрощеного полігона не показуються, тож і їхні якорі зайві;
+        // якорі, поставлені гравцем там, де вершини зсунулись до сусіда, теж
+        removeUnusedAnchors(points);
         removeUnusedAnchors(data.getPoints());
+
+        // На всіх вершинах, які лишились (зокрема доданих уздовж межі сусіда), мають стояти якорі
+        placeMissingAnchors(data.getEffectivePoints());
         return data;
+    }
+
+    /**
+     * Вершини, які змінило прилягання до сусіда (не збігаються з точками, поставленими гравцем),
+     * опускає на землю або піднімає з неї, щоб якір стояв у вільному блоці на поверхні.
+     * Якщо поблизу вже є якір (наприклад, сусіда), вершина стає на нього. Незавантажені чанки не чіпає.
+     */
+    private List<BlockPos> settleOnGround(List<BlockPos> fitted, List<BlockPos> original) {
+        if (server == null) {
+            return fitted;
+        }
+
+        ServerWorld overworld = server.getOverworld();
+        Set<BlockPos> clicked = new HashSet<>();
+        for (BlockPos point : original) {
+            clicked.add(point.toImmutable());
+        }
+
+        List<BlockPos> result = new ArrayList<>(fitted.size());
+        for (BlockPos point : fitted) {
+            result.add(clicked.contains(point.toImmutable()) ? point : findAnchorPos(overworld, point));
+        }
+        return result;
+    }
+
+    /** Де має стояти якір для вершини: існуючий поруч, інакше вільний блок на поверхні (±8 блоків). */
+    private BlockPos findAnchorPos(ServerWorld world, BlockPos point) {
+        if (!world.isChunkLoaded(point)) {
+            return point;
+        }
+
+        for (int dy = 0; dy <= 8; dy++) {
+            if (world.getBlockState(point.up(dy)).isOf(VillageBounds.ANCHOR_BLOCK)) {
+                return point.up(dy);
+            }
+            if (world.getBlockState(point.down(dy)).isOf(VillageBounds.ANCHOR_BLOCK)) {
+                return point.down(dy);
+            }
+        }
+
+        if (world.getBlockState(point).isAir()) {
+            // Опускаємось до землі
+            for (int i = 0; i <= 8; i++) {
+                if (!world.getBlockState(point.down(i + 1)).isAir()) {
+                    return point.down(i);
+                }
+            }
+        } else {
+            // Точка всередині блока: піднімаємось до першого вільного місця
+            for (int i = 1; i <= 8; i++) {
+                if (world.getBlockState(point.up(i)).isAir()) {
+                    return point.up(i);
+                }
+            }
+        }
+
+        return point;
+    }
+
+    /** Ставить якір на кожній вершині, де його ще немає (лише в завантажених чанках і лише у вільний блок). */
+    private void placeMissingAnchors(List<BlockPos> points) {
+        if (server == null || points == null) {
+            return;
+        }
+
+        ServerWorld overworld = server.getOverworld();
+
+        for (BlockPos point : points) {
+            if (!overworld.isChunkLoaded(point)) {
+                continue;
+            }
+
+            if (overworld.getBlockState(point).isAir()) {
+                overworld.setBlockState(point, VillageBounds.ANCHOR_BLOCK.getDefaultState());
+            }
+        }
+    }
+
+    /**
+     * Притягує вершини до меж інших територій (крім ignoreVillageId, якщо він заданий).
+     * Відстань прилягання береться з конфігу (neighbourSnapDistance).
+     */
+    private List<BlockPos> snapToNeighbours(List<BlockPos> points, String ignoreVillageId) {
+        List<List<BlockPos>> neighbours = new ArrayList<>();
+
+        for (VillageData other : villages.values()) {
+            if (ignoreVillageId != null && ignoreVillageId.equals(other.getVillageId())) {
+                continue;
+            }
+
+            List<BlockPos> polygon = other.getEffectivePoints();
+            if (polygon != null && polygon.size() >= 3) {
+                neighbours.add(polygon);
+            }
+        }
+
+        return VillageGeometryUtil.snapToNeighbours(points, neighbours, VBConfig.get().neighbourSnapDistance);
     }
 
     public VillageData getVillageById(String villageId) {
@@ -110,13 +216,18 @@ public class VillageState extends PersistentState {
 
         List<BlockPos> oldPoints = new ArrayList<>(data.getPoints());
 
+        // Межа лягає впритик до сусідніх територій (саму себе не враховуємо)
+        List<BlockPos> fitted = settleOnGround(snapToNeighbours(newPoints, villageId), newPoints);
+
         data.setCenter(newCenter);
-        data.setPoints(newPoints);
+        data.setPoints(fitted);
         markDirty();
 
         // Старі якорі, яких немає в новій геометрії, і якорі зрізаних піків більше не потрібні
         removeUnusedAnchors(oldPoints);
+        removeUnusedAnchors(newPoints);
         removeUnusedAnchors(data.getPoints());
+        placeMissingAnchors(data.getEffectivePoints());
         return true;
     }
 

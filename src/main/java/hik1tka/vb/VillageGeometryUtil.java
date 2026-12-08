@@ -3,6 +3,8 @@ package hik1tka.vb;
 
 import net.minecraft.util.math.BlockPos;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 public final class VillageGeometryUtil {
@@ -324,5 +326,194 @@ public final class VillageGeometryUtil {
         }
 
         return new double[]{bestX, bestZ, Math.sqrt(bestDistSq)};
+    }
+
+    // ------------------------------------------------------------------
+    // Прилягання нової території до сусідніх
+    // ------------------------------------------------------------------
+
+    /**
+     * Робить межу нової території щільною до меж сусідніх: кожна вершина, що лежить від межі сусіда
+     * не далі за snapDistance (усередині чи зовні), переноситься на цю межу, а між двома такими
+     * сусідніми вершинами нова стіна повторює контур сусіда (додаються його вершини).
+     * Вершини далі за snapDistance лишаються на місці, тож вільна частина території не змінюється.
+     * Працює в площині XZ. Перенесені вершини зберігають висоту нової території, додані вершини сусіда - свою.
+     *
+     * @param points       вершини нової території в порядку обходу
+     * @param neighbours   ефективні полігони інших територій
+     * @param snapDistance на скільки блоків від межі сусіда вершина притягується до неї; 0 = вимкнено
+     */
+    public static List<BlockPos> snapToNeighbours(
+            List<BlockPos> points,
+            List<List<BlockPos>> neighbours,
+            double snapDistance
+    ) {
+        List<BlockPos> result = new ArrayList<>(points);
+
+        if (snapDistance <= 0.0 || result.size() < 3 || neighbours == null) {
+            return result;
+        }
+
+        for (List<BlockPos> neighbour : neighbours) {
+            if (neighbour == null || neighbour.size() < 3) {
+                continue;
+            }
+            result = snapToOneNeighbour(result, neighbour, snapDistance);
+        }
+
+        List<BlockPos> cleaned = removeConsecutiveDuplicates(result);
+        return cleaned.size() >= 3 ? cleaned : new ArrayList<>(points);
+    }
+
+    private static List<BlockPos> snapToOneNeighbour(List<BlockPos> poly, List<BlockPos> ring, double snap) {
+        int size = poly.size();
+        int m = ring.size();
+
+        // cum[k] = довжина межі сусіда від його вершини 0 до вершини k; cum[m] = периметр
+        double[] cum = new double[m + 1];
+        for (int k = 0; k < m; k++) {
+            BlockPos a = ring.get(k);
+            BlockPos b = ring.get((k + 1) % m);
+            cum[k + 1] = cum[k] + Math.hypot(b.getX() - a.getX(), b.getZ() - a.getZ());
+        }
+        double perimeter = cum[m];
+        if (perimeter <= 1.0E-9) {
+            return poly;
+        }
+
+        boolean[] near = new boolean[size];
+        double[] arc = new double[size];
+        BlockPos[] snapped = new BlockPos[size];
+        boolean any = false;
+
+        for (int i = 0; i < size; i++) {
+            BlockPos p = poly.get(i);
+            double[] hit = nearestOnRing(p.getX() + 0.5, p.getZ() + 0.5, ring, cum);
+
+            if (hit[2] <= snap) {
+                near[i] = true;
+                arc[i] = hit[3];
+                snapped[i] = new BlockPos((int) Math.floor(hit[0]), p.getY(), (int) Math.floor(hit[1]));
+                any = true;
+            }
+        }
+
+        if (!any) {
+            return poly;
+        }
+
+        List<BlockPos> out = new ArrayList<>();
+
+        for (int i = 0; i < size; i++) {
+            int j = (i + 1) % size;
+            out.add(near[i] ? snapped[i] : poly.get(i));
+
+            if (near[i] && near[j]) {
+                addRingVerticesBetween(out, ring, cum, perimeter, arc[i], arc[j], snapped[i], snapped[j], snap);
+            }
+        }
+
+        return out;
+    }
+
+    /**
+     * Додає вершини сусіда, що лежать на межі між двома точками, у напрямку, який коротший.
+     * Якщо шлях межею набагато довший за пряму лінію між точками (точки на різних боках
+     * сусіда), стіну не чіпаємо.
+     */
+    private static void addRingVerticesBetween(
+            List<BlockPos> out,
+            List<BlockPos> ring,
+            double[] cum,
+            double perimeter,
+            double fromArc,
+            double toArc,
+            BlockPos from,
+            BlockPos to,
+            double snap
+    ) {
+        double forward = ((toArc - fromArc) % perimeter + perimeter) % perimeter;
+        double backward = perimeter - forward;
+        boolean goForward = forward <= backward;
+        double pathLength = goForward ? forward : backward;
+
+        double chord = Math.hypot(to.getX() - from.getX(), to.getZ() - from.getZ());
+        if (pathLength <= 1.0E-6 || pathLength > chord * 2.0 + snap * 2.0) {
+            return;
+        }
+
+        List<double[]> between = new ArrayList<>();
+        for (int k = 0; k < ring.size(); k++) {
+            double rel = goForward
+                    ? ((cum[k] - fromArc) % perimeter + perimeter) % perimeter
+                    : ((fromArc - cum[k]) % perimeter + perimeter) % perimeter;
+
+            if (rel > 1.0E-6 && rel < pathLength - 1.0E-6) {
+                between.add(new double[]{rel, k});
+            }
+        }
+
+        between.sort(Comparator.comparingDouble(entry -> entry[0]));
+
+        for (double[] entry : between) {
+            BlockPos vertex = ring.get((int) entry[1]);
+            // Висота сусіда: на його вершині вже стоїть якір, і новий полігон ділить його з сусідом
+            out.add(vertex);
+        }
+    }
+
+    /** Найближча точка на межі полігона: {x, z, відстань, довжина дуги від вершини 0}. */
+    private static double[] nearestOnRing(double x, double z, List<BlockPos> ring, double[] cum) {
+        int m = ring.size();
+        double bestDistSq = Double.MAX_VALUE;
+        double bestX = x;
+        double bestZ = z;
+        double bestArc = 0.0;
+
+        for (int k = 0; k < m; k++) {
+            BlockPos a = ring.get(k);
+            BlockPos b = ring.get((k + 1) % m);
+
+            double ax = a.getX() + 0.5, az = a.getZ() + 0.5;
+            double bx = b.getX() + 0.5, bz = b.getZ() + 0.5;
+            double abx = bx - ax, abz = bz - az;
+            double lenSq = abx * abx + abz * abz;
+
+            double t = lenSq <= 1.0E-9 ? 0.0
+                    : Math.max(0.0, Math.min(1.0, ((x - ax) * abx + (z - az) * abz) / lenSq));
+
+            double qx = ax + abx * t;
+            double qz = az + abz * t;
+            double dSq = (x - qx) * (x - qx) + (z - qz) * (z - qz);
+
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                bestX = qx;
+                bestZ = qz;
+                bestArc = cum[k] + t * Math.sqrt(lenSq);
+            }
+        }
+
+        return new double[]{bestX, bestZ, Math.sqrt(bestDistSq), bestArc};
+    }
+
+    private static List<BlockPos> removeConsecutiveDuplicates(List<BlockPos> polygon) {
+        List<BlockPos> result = new ArrayList<>();
+
+        for (BlockPos p : polygon) {
+            if (result.isEmpty() || !sameColumn(result.get(result.size() - 1), p)) {
+                result.add(p);
+            }
+        }
+
+        while (result.size() > 1 && sameColumn(result.get(0), result.get(result.size() - 1))) {
+            result.remove(result.size() - 1);
+        }
+
+        return result;
+    }
+
+    private static boolean sameColumn(BlockPos a, BlockPos b) {
+        return a.getX() == b.getX() && a.getZ() == b.getZ();
     }
 }

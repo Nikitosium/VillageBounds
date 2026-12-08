@@ -98,11 +98,11 @@ public class VillageBoundsServerCommands {
                                             StringArgumentType.getString(context, "uuid")))));
 
             // Регістр у Brigadier має значення, тому реєструємо обидва варіанти
-            for (String name : new String[]{"RADE", "rade"}) {
+            for (String name : new String[]{"RADE"}) {
                 root.then(CommandManager.literal(name).executes(VillageBoundsServerCommands::startRaid));
             }
 
-            for (String name : new String[]{"SRSP", "srsp", "ShowRadeSpawnPoint", "showradespawnpoint"}) {
+            for (String name : new String[]{"SRSP","ShowRadeSpawnPoint"}) {
                 root.then(CommandManager.literal(name).executes(VillageBoundsServerCommands::showRaidSpawnPoints));
             }
 

@@ -41,7 +41,7 @@ public final class RealmCommands {
 
     public static void attach(LiteralArgumentBuilder<ServerCommandSource> root) {
         // Brigadier чутливий до регістру, тому реєструємо обидва написання
-        for (String name : new String[]{"setTitle", "settitle"}) {
+        for (String name : new String[]{"setTitle"}) {
             root.then(CommandManager.literal(name)
                     .requires(source -> source.hasPermissionLevel(ADMIN_LEVEL))
                     .then(CommandManager.argument("title", StringArgumentType.word())
