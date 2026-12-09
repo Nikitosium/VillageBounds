@@ -1,6 +1,8 @@
 package hik1tka.vb;
 
 import hik1tka.vb.config.VBConfig;
+import hik1tka.vb.geometry.PolygonOps;
+import hik1tka.vb.geometry.TerritoryClipper;
 import hik1tka.vb.item.SettlementProjectItem;
 import hik1tka.vb.realm.RealmState;
 import net.minecraft.block.Block;
@@ -70,15 +72,17 @@ public class VillageState extends PersistentState {
             String ownerUuid,
             String ownerName
     ) {
-        // Межа нової території лягає впритик до меж сусідніх і повторює їхню форму;
-        // якщо територія лягає на чужу або надто близько до території іншого гравця, не створюємо її
-        Placement placement = planPlacement(points, ownerUuid, null);
+        // Межа нової території лягає впритик до меж старих територій цього ж власника, відступає на потрібну
+        // відстань від чужих, а старіша територія всередині нової стає її діркою (див. planPlacement);
+        // якщо нова територія цілком накрита старою власною, її не створюємо
+        Placement placement = planPlacement(points, center, ownerUuid, null);
         if (!placement.ok()) {
             return null;
         }
         List<BlockPos> fitted = settleOnGround(placement.points(), points);
 
         VillageData data = VillageData.createNew(name, center, fitted, ownerUuid, ownerName);
+        data.setHoles(placement.holes());
         villages.put(data.getVillageId(), data);
         markDirty();
 
@@ -89,6 +93,9 @@ public class VillageState extends PersistentState {
 
         // На всіх вершинах, які лишились (зокрема доданих уздовж межі сусіда), мають стояти якорі
         placeMissingAnchors(data.getEffectivePoints());
+        for (List<BlockPos> hole : data.getHoles()) {
+            placeMissingAnchors(hole);
+        }
         return data;
     }
 
@@ -170,28 +177,49 @@ public class VillageState extends PersistentState {
 
     public enum PlacementStatus {
         OK,
-        /** Територія лягає на територію іншого села і виправити це не можна. */
+        /** Територія лягає на іншу так, що виправити це не можна (зокрема цілком усередині чи навколо іншої: анклавів поки немає). */
         OVERLAP,
-        /** Територія ближче за дозволений радіус до території іншого гравця. */
-        TOO_CLOSE_TO_FOREIGN
+        /** Якір (вершина) ближче за дозволений радіус до території іншого гравця, або від території нічого не лишилось. */
+        TOO_CLOSE_TO_FOREIGN,
+        /** Межі перетинають самі себе або геометрію не вдалося підібрати. */
+        INVALID_SHAPE
     }
 
-    public record Placement(PlacementStatus status, List<BlockPos> points) {
+    /** points - зовнішня межа, holes - "дірки" (анклави старих територій і зони відступу від чужих). */
+    public record Placement(PlacementStatus status, List<BlockPos> points, List<List<BlockPos>> holes) {
         public boolean ok() {
             return status == PlacementStatus.OK;
         }
     }
 
     /**
-     * Перевіряє нову територію (або змінену геометрію) і підбирає її межу:
-     * 1) чужа територія ближче за foreignTerritoryExclusionRadius, то TOO_CLOSE_TO_FOREIGN;
-     * 2) межа лягає впритик до сусідніх територій (будь-яких власників), стіна, що трохи наїхала,
-     *    обходить сусіда кутами; якщо територія лягає на сусіда глибше, то OVERLAP.
-     * ignoreVillageId: село, яке редагується (саме з собою не порівнюється).
+     * Підбирає межу нової території (або зміненої геометрії) відносно вже існуючих.
+     *
+     * <p>Території ТОГО САМОГО власника: нова вирізається з усіх старих, тож її межа лягає впритик до них,
+     * а на кутах старих стоять її вершини (їхні якорі); скільки б територій не було поруч, спірних ділянок не лишається.
+     * Анклави поки вимкнені (TerritoryClipper.ALLOW_HOLES): якщо нова цілком усередині старої або стара всередині нової
+     * (вийшла б дірка), повертається OVERLAP.
+     *
+     * <p>Території ІНШИХ власників: сам якір не може стояти ближче за foreignTerritoryExclusionRadius (500) від чужої
+     * території. Якщо якорі далі, але стіна між ними заходить у цю зону, стіна замінюється новими вершинами
+     * на межі зони й обходить її, доки територія не опиниться далі за радіус.
+     * Якщо зона лежить цілком усередині нової території, вийшла б дірка, тож OVERLAP.
+     *
+     * <p>Нова територія - один шматок: якщо вирізання розрізало її на кілька, лишається той, що містить центр
+     * села (дзвін), а за його відсутності найбільший.
+     *
+     * @param points            вершини, які поставив гравець
+     * @param center            центр села (дзвін)
+     * @param ownerUuid         власник
+     * @param ignoreVillageId   село, яке редагується (саме з собою не порівнюється), або null
      */
-    public Placement planPlacement(List<BlockPos> points, String ownerUuid, String ignoreVillageId) {
+    public Placement planPlacement(List<BlockPos> points, BlockPos center, String ownerUuid, String ignoreVillageId) {
         VBConfig config = VBConfig.get();
-        List<List<BlockPos>> neighbours = new ArrayList<>();
+        double radius = config.foreignTerritoryExclusionRadius;
+
+        List<List<BlockPos>> ownOuterRings = new ArrayList<>();
+        List<List<List<PolygonOps.P>>> own = new ArrayList<>();
+        List<List<PolygonOps.P>> foreign = new ArrayList<>();
 
         for (VillageData other : villages.values()) {
             if (ignoreVillageId != null && ignoreVillageId.equals(other.getVillageId())) {
@@ -203,21 +231,75 @@ public class VillageState extends PersistentState {
                 continue;
             }
 
-            boolean foreign = !other.getOwnerUuid().equals(ownerUuid);
-            if (foreign && config.foreignTerritoryExclusionRadius > 0.0
-                    && VillageGeometryUtil.minDistanceBetweenPolygonsXZ(points, polygon) < config.foreignTerritoryExclusionRadius) {
-                return new Placement(PlacementStatus.TOO_CLOSE_TO_FOREIGN, points);
+            if (other.getOwnerUuid().equals(ownerUuid)) {
+                ownOuterRings.add(polygon);
+
+                List<List<PolygonOps.P>> region = new ArrayList<>();
+                region.add(toRing(polygon));
+                for (List<BlockPos> hole : other.getHoles()) {
+                    if (hole.size() >= 3) {
+                        region.add(toRing(hole));
+                    }
+                }
+                own.add(region);
+            } else {
+                // Сам якір не може стояти в зоні відступу (на випадок, якщо чужа територія з'явилась після його постановки)
+                if (radius > 0.0) {
+                    for (BlockPos point : points) {
+                        if (VillageGeometryUtil.isInsideOrNearPolygon(point, polygon, radius)) {
+                            return new Placement(PlacementStatus.TOO_CLOSE_TO_FOREIGN, points, List.of());
+                        }
+                    }
+                }
+
+                foreign.add(toRing(polygon));
             }
-
-            neighbours.add(polygon);
         }
 
-        List<BlockPos> fitted = VillageGeometryUtil.fitToNeighbours(points, neighbours, config.neighbourSnapDistance);
-        if (fitted == null) {
-            return new Placement(PlacementStatus.OVERLAP, points);
+        // Вершини поруч із межею власної території притягуються до неї (як і раніше)...
+        List<BlockPos> snapped = VillageGeometryUtil.snapToNeighbours(points, ownOuterRings, config.neighbourSnapDistance);
+
+        TerritoryClipper.Outcome outcome = TerritoryClipper.clip(
+                toRing(snapped), own, foreign, radius, center.getX() + 0.5, center.getZ() + 0.5);
+
+        // ...а якщо притягання зіпсувало контур (самоперетин), беремо точки як вони були
+        if (outcome.status() == TerritoryClipper.Status.INVALID) {
+            outcome = TerritoryClipper.clip(
+                    toRing(points), own, foreign, radius, center.getX() + 0.5, center.getZ() + 0.5);
         }
 
-        return new Placement(PlacementStatus.OK, fitted);
+        switch (outcome.status()) {
+            case OK:
+                List<BlockPos> outer = fromRing(outcome.outer());
+                List<List<BlockPos>> holes = new ArrayList<>();
+                for (List<PolygonOps.P> hole : outcome.holes()) {
+                    holes.add(fromRing(hole));
+                }
+                return new Placement(PlacementStatus.OK, outer, holes);
+            case INSIDE_OWN:
+            case HOLE:
+                return new Placement(PlacementStatus.OVERLAP, points, List.of());
+            case TOO_CLOSE_TO_FOREIGN:
+                return new Placement(PlacementStatus.TOO_CLOSE_TO_FOREIGN, points, List.of());
+            default:
+                return new Placement(PlacementStatus.INVALID_SHAPE, points, List.of());
+        }
+    }
+
+    private static List<PolygonOps.P> toRing(List<BlockPos> points) {
+        List<PolygonOps.P> ring = new ArrayList<>(points.size());
+        for (BlockPos point : points) {
+            ring.add(new PolygonOps.P(point.getX(), point.getY(), point.getZ()));
+        }
+        return ring;
+    }
+
+    private static List<BlockPos> fromRing(List<PolygonOps.P> ring) {
+        List<BlockPos> points = new ArrayList<>(ring.size());
+        for (PolygonOps.P p : ring) {
+            points.add(new BlockPos((int) Math.round(p.x()), (int) Math.round(p.y()), (int) Math.round(p.z())));
+        }
+        return points;
     }
 
     /** Чи ця точка ближче за дозволений радіус до території іншого гравця (для миттєвої відмови при постановці якоря). */
@@ -274,8 +356,10 @@ public class VillageState extends PersistentState {
 
         List<BlockPos> oldPoints = new ArrayList<>(data.getPoints());
 
-        // Межа лягає впритик до сусідніх територій (саму себе не враховуємо)
-        Placement placement = planPlacement(newPoints, data.getOwnerUuid(), villageId);
+        List<List<BlockPos>> oldHoles = new ArrayList<>(data.getHoles());
+
+        // Межа підбирається так само, як для нової території (саму себе не враховуємо)
+        Placement placement = planPlacement(newPoints, newCenter, data.getOwnerUuid(), villageId);
         if (!placement.ok()) {
             return false;
         }
@@ -283,13 +367,20 @@ public class VillageState extends PersistentState {
 
         data.setCenter(newCenter);
         data.setPoints(fitted);
+        data.setHoles(placement.holes());
         markDirty();
 
         // Старі якорі, яких немає в новій геометрії, і якорі зрізаних піків більше не потрібні
         removeUnusedAnchors(oldPoints);
+        for (List<BlockPos> hole : oldHoles) {
+            removeUnusedAnchors(hole);
+        }
         removeUnusedAnchors(newPoints);
         removeUnusedAnchors(data.getPoints());
         placeMissingAnchors(data.getEffectivePoints());
+        for (List<BlockPos> hole : data.getHoles()) {
+            placeMissingAnchors(hole);
+        }
         return true;
     }
 
@@ -326,6 +417,9 @@ public class VillageState extends PersistentState {
         if (removed != null) {
             markDirty();
             removeUnusedAnchors(removed.getPoints());
+            for (List<BlockPos> hole : removed.getHoles()) {
+                removeUnusedAnchors(hole);
+            }
 
             // Місто, до якого входило село, може розпастись
             if (server != null) {
@@ -351,6 +445,11 @@ public class VillageState extends PersistentState {
         for (VillageData data : villages.values()) {
             for (BlockPos point : data.getEffectivePoints()) {
                 stillUsed.add(point.toImmutable());
+            }
+            for (List<BlockPos> hole : data.getHoles()) {
+                for (BlockPos point : hole) {
+                    stillUsed.add(point.toImmutable());
+                }
             }
         }
 
@@ -414,6 +513,15 @@ public class VillageState extends PersistentState {
             buf.writeVarInt(points.size());
             for (net.minecraft.util.math.BlockPos point : points) {
                 buf.writeBlockPos(point);
+            }
+
+            List<List<BlockPos>> holes = data.getHoles();
+            buf.writeVarInt(holes.size());
+            for (List<BlockPos> hole : holes) {
+                buf.writeVarInt(hole.size());
+                for (BlockPos point : hole) {
+                    buf.writeBlockPos(point);
+                }
             }
         }
     }

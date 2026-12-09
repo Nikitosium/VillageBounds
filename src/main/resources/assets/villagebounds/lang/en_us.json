@@ -39,6 +39,8 @@
   "message.villagebounds.too_far_from_poi": "Anchor must be within 24 blocks of a POI",
   "message.villagebounds.segment_too_long": "Max segment length is 32 blocks",
   "message.villagebounds.territory_overlap": "Territory overlaps another territory and cannot be adjusted",
+  "message.villagebounds.territory_inside_own": "The territory lies entirely inside your older territory, so it is not created",
+  "message.villagebounds.territory_invalid_shape": "Could not fit the border: make sure the anchors do not cross themselves, or move them",
   "message.villagebounds.too_close_to_foreign": "Too close to another player's territory: at least %s blocks required",
   "screen.villagebounds.manage.village_id": "Village ID: %s",
   "screen.villagebounds.manage.owner": "Owner: %s",

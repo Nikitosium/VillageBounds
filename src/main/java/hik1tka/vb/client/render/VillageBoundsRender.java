@@ -603,9 +603,27 @@ public class VillageBoundsRender {
             }
         }
 
+        // Дірки (анклави та зони відступу) мають такі самі стовпи й стіни, як і зовнішня межа
+        List<BlockPos> anchorPoints = new ArrayList<>(pillarPoints);
+        for (List<BlockPos> hole : village.holes()) {
+            if (hole.size() < 3) {
+                continue;
+            }
+
+            WallYRange holeRange = computeWallYRange(hole);
+            for (BlockPos pos : hole) {
+                drawPillar(
+                        buffer, matrix, pos,
+                        holeRange.minY(), holeRange.maxY(),
+                        PILLAR_R, PILLAR_G, PILLAR_B, PILLAR_A
+                );
+            }
+            anchorPoints.addAll(hole);
+        }
+
         tessellator.draw();
 
-        renderAnchorBlocks(matrix, pillarPoints);
+        renderAnchorBlocks(matrix, anchorPoints);
 
         // Стіни малюємо по полігону без піків: це та сама територія,
         // що рахується в логіці й від якої будується жовтий буфер.
@@ -633,6 +651,26 @@ public class VillageBoundsRender {
                     range.maxY(),
                     0.10f, 0.75f, 1.00f, 0.18f
             );
+        }
+
+        for (List<BlockPos> hole : village.holes()) {
+            if (hole.size() < 3) {
+                continue;
+            }
+
+            WallYRange holeRange = computeWallYRange(hole);
+
+            for (int i = 0; i < hole.size(); i++) {
+                renderWall(
+                        buffer,
+                        matrix,
+                        hole.get(i),
+                        hole.get((i + 1) % hole.size()),
+                        holeRange.minY(),
+                        holeRange.maxY(),
+                        0.10f, 0.75f, 1.00f, 0.18f
+                );
+            }
         }
 
         tessellator.draw();

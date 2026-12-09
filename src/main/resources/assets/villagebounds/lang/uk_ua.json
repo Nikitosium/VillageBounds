@@ -39,6 +39,8 @@
   "message.villagebounds.too_far_from_poi": "Якір можна ставити тільки в радіусі 24 блоків від POI",
   "message.villagebounds.segment_too_long": "Максимальна довжина сегмента — 32 блоки",
   "message.villagebounds.territory_overlap": "Територія лягає на іншу територію, і виправити це не можна",
+  "message.villagebounds.territory_inside_own": "Територія повністю лежить усередині вашої старішої території, тому не створюється",
+  "message.villagebounds.territory_invalid_shape": "Не вдалося підібрати межу: перевірте, чи якорі не перетинають самі себе, або посуньте їх",
   "message.villagebounds.too_close_to_foreign": "Надто близько до території іншого гравця: потрібно щонайменше %s блоків",
   "screen.villagebounds.manage.village_id": "ID: %s",
   "screen.villagebounds.manage.owner": "Власник: %s",

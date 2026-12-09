@@ -112,7 +112,7 @@ public final class KnightLoyalty {
 
         List<BlockPos> polygon = village.getEffectivePoints();
         if (polygon == null || polygon.size() < 3
-                || !VillageGeometryUtil.isPointInsidePolygonXZ(player.getX(), player.getZ(), polygon)) {
+                || !village.containsXZ(player.getX(), player.getZ())) {
             return;
         }
 
@@ -132,7 +132,7 @@ public final class KnightLoyalty {
                 box,
                 villager -> villager.isAlive()
                         && !villager.isBaby()
-                        && VillageGeometryUtil.isPointInsidePolygonXZ(villager.getX(), villager.getZ(), polygon)
+                        && village.containsXZ(villager.getX(), villager.getZ())
         );
 
         int total = villagers.size();
