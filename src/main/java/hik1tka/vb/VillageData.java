@@ -17,6 +17,12 @@ public class VillageData {
     private List<BlockPos> points;
     private List<BlockPos> effectivePoints; // points без піків, кешується
 
+    /**
+     * "Дірки" всередині території: сюди лягає старіша територія цього ж власника (анклав)
+     * або зона відступу від чужої території. Кільця вже готові, без спрощення.
+     */
+    private List<List<BlockPos>> holes = new ArrayList<>();
+
     private String ownerUuid;
     private String ownerName;
 
@@ -95,6 +101,36 @@ public class VillageData {
         this.effectivePoints = VillageGeometryUtil.removeSpikes(this.points);
     }
 
+    public List<List<BlockPos>> getHoles() {
+        return holes;
+    }
+
+    public void setHoles(List<List<BlockPos>> holes) {
+        List<List<BlockPos>> copy = new ArrayList<>();
+        if (holes != null) {
+            for (List<BlockPos> hole : holes) {
+                copy.add(new ArrayList<>(hole));
+            }
+        }
+        this.holes = copy;
+    }
+
+    /** Точка (XZ) у межах території: всередині зовнішнього контуру й поза всіма дірками (анклавами). */
+    public boolean containsXZ(double x, double z) {
+        if (effectivePoints == null || effectivePoints.size() < 3
+                || !VillageGeometryUtil.isPointInsidePolygonXZ(x, z, effectivePoints)) {
+            return false;
+        }
+
+        for (List<BlockPos> hole : holes) {
+            if (hole.size() >= 3 && VillageGeometryUtil.isPointInsidePolygonXZ(x, z, hole)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /** Полігон без гострих піків: саме його використовують і логіка, і буфер. */
     public List<BlockPos> getEffectivePoints() {
         return effectivePoints;
@@ -171,6 +207,19 @@ public class VillageData {
         }
         nbt.put("Points", pointsList);
 
+        NbtList holesList = new NbtList();
+        for (List<BlockPos> hole : holes) {
+            NbtList holePoints = new NbtList();
+            for (BlockPos point : hole) {
+                holePoints.add(NbtHelper.fromBlockPos(point));
+            }
+
+            NbtCompound holeNbt = new NbtCompound();
+            holeNbt.put("Points", holePoints);
+            holesList.add(holeNbt);
+        }
+        nbt.put("Holes", holesList);
+
         nbt.putInt("CachedResidents", cachedResidents);
         nbt.putString("KnightUuid", getKnightUuid());
         nbt.putString("KnightName", getKnightName());
@@ -203,6 +252,19 @@ public class VillageData {
         );
 
         // Нові поля: у старих світах їх немає, тоді лишаються значення за замовчуванням
+        if (nbt.contains("Holes", NbtElement.LIST_TYPE)) {
+            List<List<BlockPos>> holes = new ArrayList<>();
+            NbtList holesList = nbt.getList("Holes", NbtElement.COMPOUND_TYPE);
+            for (int i = 0; i < holesList.size(); i++) {
+                NbtList holePoints = holesList.getCompound(i).getList("Points", NbtElement.COMPOUND_TYPE);
+                List<BlockPos> hole = new ArrayList<>();
+                for (int j = 0; j < holePoints.size(); j++) {
+                    hole.add(NbtHelper.toBlockPos(holePoints.getCompound(j)));
+                }
+                holes.add(hole);
+            }
+            data.setHoles(holes);
+        }
         if (nbt.contains("CachedResidents", NbtElement.INT_TYPE)) {
             data.setCachedResidents(nbt.getInt("CachedResidents"));
         }

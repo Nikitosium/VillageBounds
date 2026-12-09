@@ -201,14 +201,12 @@ public final class CityFormation {
             return 0;
         }
 
-        List<BlockPos> polygon = village.getEffectivePoints();
-
         return world.getEntitiesByClass(
                 LivingEntity.class,
                 box,
                 entity -> entity.isAlive()
                         && entity.getType().isIn(CITIZENS)
-                        && VillageGeometryUtil.isPointInsidePolygonXZ(entity.getX(), entity.getZ(), polygon)
+                        && village.containsXZ(entity.getX(), entity.getZ())
         ).size();
     }
 }

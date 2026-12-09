@@ -83,7 +83,18 @@ public class VillageBoundsClient implements ClientModInitializer {
                 points.add(buf.readBlockPos());
             }
 
-            villages.add(new ClientVillage(villageId, name, center, points));
+            int holeCount = buf.readVarInt();
+            List<List<BlockPos>> holes = new ArrayList<>();
+            for (int j = 0; j < holeCount; j++) {
+                int holePointCount = buf.readVarInt();
+                List<BlockPos> hole = new ArrayList<>();
+                for (int k = 0; k < holePointCount; k++) {
+                    hole.add(buf.readBlockPos());
+                }
+                holes.add(hole);
+            }
+
+            villages.add(new ClientVillage(villageId, name, center, points, holes));
         }
 
         return villages;
@@ -174,6 +185,6 @@ public class VillageBoundsClient implements ClientModInitializer {
         return null;
     }
 
-    public record ClientVillage(String villageId, String name, BlockPos center, List<BlockPos> points) {
+    public record ClientVillage(String villageId, String name, BlockPos center, List<BlockPos> points, List<List<BlockPos>> holes) {
     }
 }

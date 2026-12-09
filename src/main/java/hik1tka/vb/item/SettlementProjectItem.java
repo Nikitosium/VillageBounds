@@ -159,7 +159,7 @@ public class SettlementProjectItem extends Item {
             VillageData editedVillage = editing ? state.getVillageById(existingVillageId) : null;
             String placementOwner = editedVillage != null ? editedVillage.getOwnerUuid() : user.getUuidAsString();
 
-            VillageState.Placement placement = state.planPlacement(points, placementOwner, editing ? existingVillageId : null);
+            VillageState.Placement placement = state.planPlacement(points, center, placementOwner, editing ? existingVillageId : null);
             if (!placement.ok()) {
                 user.sendMessage(placementError(placement.status()), true);
                 return TypedActionResult.fail(stack);
@@ -268,11 +268,15 @@ public class SettlementProjectItem extends Item {
     }
 
     private static Text placementError(VillageState.PlacementStatus status) {
-        if (status == VillageState.PlacementStatus.TOO_CLOSE_TO_FOREIGN) {
-            return Text.translatable("message.villagebounds.too_close_to_foreign",
-                    (int) VBConfig.get().foreignTerritoryExclusionRadius);
+        switch (status) {
+            case TOO_CLOSE_TO_FOREIGN:
+                return Text.translatable("message.villagebounds.too_close_to_foreign",
+                        (int) VBConfig.get().foreignTerritoryExclusionRadius);
+            case INVALID_SHAPE:
+                return Text.translatable("message.villagebounds.territory_invalid_shape");
+            default:
+                return Text.translatable("message.villagebounds.territory_overlap");
         }
-        return Text.translatable("message.villagebounds.territory_overlap");
     }
 
     private boolean isNearPoi(ServerWorld world, BlockPos pos, int maxDistance) {
