@@ -14,8 +14,16 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
-/** Матеріал (дошки) облогового верстака. Працює так само, як у BallistaBaseBlockEntity. */
+import java.util.function.Consumer;
+
+/** Матеріал (дошки) облогового верстака. */
 public class SiegeWorkbenchBlockEntity extends BlockEntity implements RenderAttachmentBlockEntity {
+
+    /**
+     * Клієнтський хук примусового ре-рендеру позиції після приходу даних матеріалу.
+     * На сервері - no-op; реальну реалізацію ставить VillageBoundsClient.
+     */
+    public static Consumer<BlockPos> CLIENT_RERENDER_HOOK = pos -> {};
 
     private Identifier material = WoodMaterial.DEFAULT;
 
@@ -48,7 +56,7 @@ public class SiegeWorkbenchBlockEntity extends BlockEntity implements RenderAtta
         this.material = parsed != null ? parsed : WoodMaterial.DEFAULT;
         // Використовуємо вже підключений клієнтський хук ре-рендеру
         if (world != null && world.isClient) {
-            BallistaBaseBlockEntity.CLIENT_RERENDER_HOOK.accept(pos);
+            CLIENT_RERENDER_HOOK.accept(pos);
         }
     }
 

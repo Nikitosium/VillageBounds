@@ -22,6 +22,8 @@ public class ModItems {
     public static final Item COOPER_COIN = new Item(new Item.Settings().maxCount(100).rarity(Rarity.COMMON));
     public static final Item SILVER_COIN = new Item(new Item.Settings().maxCount(100).rarity(Rarity.RARE));
     public static final Item GOLD_COIN = new Item(new Item.Settings().maxCount(100).rarity(Rarity.UNCOMMON));
+    /** Інструмент збірки облогового верстака: ПКМ по верстаку зі структурою (див. SiegeAssembly). */
+    public static final Item SIEGE_TOOL = new Item(new Item.Settings().maxDamage(64).rarity(Rarity.UNCOMMON));
 
 
     public static void register() {
@@ -31,11 +33,13 @@ public class ModItems {
         Registry.register(Registries.ITEM, new Identifier(VillageBounds.MOD_ID,"cooper_coin"),COOPER_COIN);
         Registry.register(Registries.ITEM, new Identifier(VillageBounds.MOD_ID, "silver_coin"), SILVER_COIN);
         Registry.register(Registries.ITEM, new Identifier(VillageBounds.MOD_ID, "gold_coin"),GOLD_COIN);
+        Registry.register(Registries.ITEM, new Identifier(VillageBounds.MOD_ID, "siege_tool"), SIEGE_TOOL);
 
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(entries -> {
             entries.add(SETTLEMENT_PROJECT);
             entries.add(DOCUMENT_FOLDER);
             entries.add(PORTFOLIO);
+            entries.add(SIEGE_TOOL);
         });
 
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.INGREDIENTS).register(entries -> {

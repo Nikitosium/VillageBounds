@@ -1,6 +1,5 @@
 package hik1tka.vb.block.entity;
 
-import hik1tka.vb.registry.ModBlockEntities;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BlockEntityType;
@@ -13,11 +12,6 @@ public class MultiblockPartBlockEntity extends BlockEntity {
     @Nullable
     private BlockPos controllerPos;
 
-    public MultiblockPartBlockEntity(BlockPos pos, BlockState state) {
-        this(ModBlockEntities.MULTIBLOCK_PART, pos, state);
-    }
-
-    // НОВЕ: щоб нащадки могли мати власний тип BE
     protected MultiblockPartBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
     }

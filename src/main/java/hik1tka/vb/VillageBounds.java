@@ -1,10 +1,11 @@
 package hik1tka.vb;
 
+import hik1tka.vb.block.SiegeAssembly;
 import hik1tka.vb.config.VBConfig;
 import hik1tka.vb.item.SettlementProjectItem;
+import hik1tka.vb.poi.JobSiteLinks;
 import hik1tka.vb.realm.KnightLoyalty;
 import hik1tka.vb.territory.TerritoryLoader;
-import hik1tka.vb.registry.ModBlockEntities;
 import hik1tka.vb.registry.ModBlocks;
 import hik1tka.vb.realm.CityFormation;
 import hik1tka.vb.recipe.ModRecipes;
@@ -72,8 +73,10 @@ public class VillageBounds implements ModInitializer {
         CityFormation.register();
         TerritoryLoader.register();
         KnightLoyalty.register();
+        JobSiteLinks.register();
         ModBlocks.registerModBlocks();
-        ModBlockEntities.registerModBlockEntities();
+        hik1tka.vb.registry.ModSiege.init(ModBlocks.SIEGE_WORKBENCH);
+        SiegeAssembly.register();
 
         ServerPlayNetworking.registerGlobalReceiver(SET_VILLAGE_NAME_ID, (server, player, handler, buf, responseSender) -> {
             String name = buf.readString(64);

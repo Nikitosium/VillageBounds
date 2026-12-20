@@ -50,5 +50,7 @@
   "screen.villagebounds.document_folder.title": "Folder Contents",
   "screen.villagebounds.document_folder": "Document Folder",
   "tooltip.villagebounds.documents": "Projects: %s/%s",
-  "screen.villagebounds.portfolio": "Portfolio"
+  "screen.villagebounds.portfolio": "Portfolio",
+  "block.villagebounds.siege_workbench": "Siege Workbench",
+  "block.villagebounds.siege_workbench_part": "Siege Workbench"
 }

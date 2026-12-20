@@ -11,7 +11,7 @@ public class SiegeWorkbenchModelClient implements ModelLoadingPlugin {
         pluginContext.modifyModelAfterBake().register((model, context) -> {
             if (context.id() instanceof ModelIdentifier id
                     && "villagebounds".equals(id.getNamespace())
-                    && "siege_workbench".equals(id.getPath())) {
+                    && ("siege_workbench".equals(id.getPath()) || "siege_workbench_part".equals(id.getPath()))) {
                 return new SiegeWorkbenchDynamicBakedModel(model);
             }
             return model;

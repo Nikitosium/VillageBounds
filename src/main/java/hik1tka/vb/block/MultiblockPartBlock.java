@@ -5,7 +5,6 @@ import net.minecraft.block.Block;
 import net.minecraft.block.BlockEntityProvider;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.ShapeContext;
-import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
@@ -21,7 +20,7 @@ import net.minecraft.world.World;
  * і перенаправляє клік/ламання на головний (controller) блок.
  * Повністю перевикористовуваний для будь-яких майбутніх мультиблоків.
  */
-public class MultiblockPartBlock extends Block implements BlockEntityProvider {
+public abstract class MultiblockPartBlock extends Block implements BlockEntityProvider {
 
     private final VoxelShape shape;
 
@@ -38,11 +37,6 @@ public class MultiblockPartBlock extends Block implements BlockEntityProvider {
     @Override
     public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         return shape;
-    }
-
-    @Override
-    public BlockEntity createBlockEntity(BlockPos pos, BlockState state) {
-        return new MultiblockPartBlockEntity(pos, state);
     }
 
     // --- Клік по частині -> перенаправляємо на контролер (GUI і т.д.) ---

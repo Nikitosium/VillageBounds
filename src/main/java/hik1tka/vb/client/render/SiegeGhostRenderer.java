@@ -1,6 +1,8 @@
 package hik1tka.vb.client.render;
 
 import hik1tka.vb.block.SiegeWorkbenchBlock;
+import hik1tka.vb.block.SiegeWorkbenchPartBlock;
+import hik1tka.vb.registry.ModSiege;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.block.BlockState;
@@ -10,7 +12,7 @@ import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.model.BakedModel;
+import net.minecraft.client.render.WorldRenderer;
 import net.minecraft.client.texture.SpriteAtlasTexture;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.BlockItem;
@@ -18,12 +20,14 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
 /**
- * Напівпрозора "голограма" облогового верстака, коли він у руці:
- * показує, як структура стане відносно гравця. Зелена - можна поставити, червона - не можна.
+ * Напівпрозора "голограма" облогового верстака, коли він у руці. Малює справжні стани блоків
+ * (контролер + 8 частин), які будуть поставлені, та контури їхніх хітбоксів.
+ * Зелена - можна поставити, червона - не можна.
  */
 public final class SiegeGhostRenderer {
 
@@ -40,7 +44,7 @@ public final class SiegeGhostRenderer {
 
     private static void render(WorldRenderContext ctx) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.world == null || ModSiege.PART == null) {
             return;
         }
         SiegeWorkbenchBlock block = heldBlock(mc.player.getMainHandStack());
@@ -61,28 +65,45 @@ public final class SiegeGhostRenderer {
         Direction facing = mc.player.getHorizontalFacing().getOpposite();
         boolean valid = SiegeWorkbenchBlock.canPlaceAt(mc.world, target, facing);
 
-        BlockState state = block.getDefaultState().with(SiegeWorkbenchBlock.FACING, facing);
-        BakedModel model = mc.getBlockRenderManager().getModel(state);
-
-        Vec3d cam = ctx.camera().getPos();
-        MatrixStack matrices = ctx.matrixStack();
-        matrices.push();
-        matrices.translate(target.getX() - cam.x, target.getY() - cam.y, target.getZ() - cam.z);
-
-        VertexConsumerProvider.Immediate immediate = mc.getBufferBuilders().getEntityVertexConsumers();
-        RenderLayer layer = RenderLayer.getEntityTranslucent(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE);
-        VertexConsumer consumer = new AlphaConsumer(immediate.getBuffer(layer), 0.55f);
-
         float r = valid ? 0.6f : 1.0f;
         float g = valid ? 1.0f : 0.35f;
         float b = valid ? 0.7f : 0.35f;
 
-        mc.getBlockRenderManager().getModelRenderer().render(
-                matrices.peek(), consumer, state, model, r, g, b,
-                LightmapTextureManager.MAX_LIGHT_COORDINATE, OverlayTexture.DEFAULT_UV);
+        Vec3d cam = ctx.camera().getPos();
+        MatrixStack matrices = ctx.matrixStack();
+        VertexConsumerProvider.Immediate immediate = mc.getBufferBuilders().getEntityVertexConsumers();
+        RenderLayer layer = RenderLayer.getEntityTranslucent(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE);
+        VertexConsumer ghost = new AlphaConsumer(immediate.getBuffer(layer), 0.55f);
+        RenderLayer lineLayer = RenderLayer.getLines();
+        VertexConsumer lines = immediate.getBuffer(lineLayer);
 
-        matrices.pop();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos p = SiegeWorkbenchBlock.cell(target, facing, dx, dz);
+                BlockState st = (dx == 0 && dz == 0)
+                        ? block.getDefaultState().with(SiegeWorkbenchBlock.FACING, facing)
+                        : ModSiege.PART.getDefaultState()
+                                .with(SiegeWorkbenchPartBlock.FACING, facing)
+                                .with(SiegeWorkbenchPartBlock.PART, SiegeWorkbenchPartBlock.indexOf(dx, dz));
+
+                // модель цієї клітинки
+                matrices.push();
+                matrices.translate(p.getX() - cam.x, p.getY() - cam.y, p.getZ() - cam.z);
+                mc.getBlockRenderManager().getModelRenderer().render(
+                        matrices.peek(), ghost, st, mc.getBlockRenderManager().getModel(st), r, g, b,
+                        LightmapTextureManager.MAX_LIGHT_COORDINATE, OverlayTexture.DEFAULT_UV);
+                matrices.pop();
+
+                // контур реального хітбокса клітинки
+                Box shape = st.getOutlineShape(mc.world, p).getBoundingBox().offset(p.getX(), p.getY(), p.getZ());
+                matrices.push();
+                matrices.translate(-cam.x, -cam.y, -cam.z);
+                WorldRenderer.drawBox(matrices, lines, shape, r, g, b, 1.0f);
+                matrices.pop();
+            }
+        }
         immediate.draw(layer);
+        immediate.draw(lineLayer);
     }
 
     /** Обгортка, що множить альфу кожної вершини. */

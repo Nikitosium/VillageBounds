@@ -47,20 +47,20 @@ public class VillageBoundsClient implements ClientModInitializer {
         HudRenderCallback.EVENT.register(new InGameHudHandler());
         VillageBoundsClientCommands.registerCommands();
 
-        // Підміна текстур балісти за матеріалом (BallistaDynamicBakedModel)
-        ModelLoadingPlugin.register(new BallistaModelClient());
+        // Підміна текстур дощок облогового верстака за матеріалом
+        ModelLoadingPlugin.register(new SiegeWorkbenchModelClient());
 
-        // Гарантований ре-рендер конкретної позиції одразу після приходу коректних
-        // даних матеріалу (див. BallistaBaseBlockEntity.CLIENT_RERENDER_HOOK) -
-        // без цього нову основу могло "заклинити" на дубовій текстурі, доки чанк
-        // не перебейкається з якоїсь іншої причини (напр. від сусідньої основи).
-        hik1tka.vb.block.entity.BallistaBaseBlockEntity.CLIENT_RERENDER_HOOK = pos -> {
+        // Голограма облогового верстака, коли він у руці
+        hik1tka.vb.client.render.SiegeGhostRenderer.register();
+
+        // Гарантований ре-рендер позиції одразу після приходу даних матеріалу
+        // (див. SiegeWorkbenchBlockEntity.CLIENT_RERENDER_HOOK).
+        hik1tka.vb.block.entity.SiegeWorkbenchBlockEntity.CLIENT_RERENDER_HOOK = pos -> {
             MinecraftClient mc = MinecraftClient.getInstance();
             if (mc.worldRenderer != null) {
                 mc.worldRenderer.scheduleBlockRenders(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
             }
         };
-
 
         net.minecraft.client.gui.screen.ingame.HandledScreens.register(
                 hik1tka.vb.screen.ModScreenHandlers.PORTFOLIO_SCREEN_HANDLER,

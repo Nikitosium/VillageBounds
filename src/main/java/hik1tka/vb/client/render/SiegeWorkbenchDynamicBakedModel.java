@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * Як BallistaDynamicBakedModel, але перетекстуровує ЛИШЕ квади з текстурою oak_planks
+ * Перетекстуровує ЛИШЕ квади з текстурою oak_planks
  * (база + рукоять молотка). Колода, верстак, ковадло, шерсть, залізо лишаються як є.
  */
 public class SiegeWorkbenchDynamicBakedModel implements FabricBakedModel, BakedModel {

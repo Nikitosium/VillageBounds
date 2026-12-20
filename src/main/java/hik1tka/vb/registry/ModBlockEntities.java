@@ -1,33 +1,39 @@
 package hik1tka.vb.registry;
 
+import hik1tka.vb.VillageBounds;
 import hik1tka.vb.block.entity.BallistaBaseBlockEntity;
-import hik1tka.vb.block.entity.MultiblockPartBlockEntity;
 import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
+import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
 import net.minecraft.util.Identifier;
 
-public class ModBlockEntities {
+/**
+ * BlockEntity балісти.
+ * <p>
+ * Блок балісти зараз не зареєстровано в {@link ModBlocks} (код {@code BallistaBaseBlock} лишився
+ * як заготовка), тому тип BE теж не реєструється автоматично: статичний ініціалізатор тут
+ * посилався на неіснуюче поле {@code ModBlocks.BALLISTA_BASE} і ламав компіляцію.
+ * Коли повернеш балісту: зареєструй блок і виклич {@link #initBallista(Block)} після цього
+ * (так само, як {@link ModSiege#init(Block)} для верстака).
+ * <p>
+ * Облоговий верстак і його частини реєструє {@link ModSiege}: старий тип MULTIBLOCK_PART
+ * (три блоки *_base, *_rope, *_anvil) прибрано, бо його замінив {@code ModSiege.PART_BE}.
+ */
+public final class ModBlockEntities {
 
-    public static final BlockEntityType<BallistaBaseBlockEntity> BALLISTA_BASE = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            new Identifier("villagebounds", "ballista"),
-            FabricBlockEntityTypeBuilder.create(BallistaBaseBlockEntity::new, ModBlocks.BALLISTA_BASE).build()
-    );
+    /** null, доки не викликано {@link #initBallista(Block)}. */
+    public static BlockEntityType<BallistaBaseBlockEntity> BALLISTA_BASE;
 
-    public static void registerModBlockEntities() {
-
-        System.out.println("Registering Mod Block Entities for VillageBounds...");
+    private ModBlockEntities() {
     }
 
-    public static final BlockEntityType<MultiblockPartBlockEntity> MULTIBLOCK_PART = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            new Identifier("villagebounds", "multiblock_part"),
-            FabricBlockEntityTypeBuilder.create(MultiblockPartBlockEntity::new,
-                    ModBlocks.SIEGE_WORKBENCH_BASE,
-                    ModBlocks.SIEGE_WORKBENCH_BASE_ROPE,
-                    ModBlocks.SIEGE_WORKBENCH_BASE_ANVIL
-            ).build()
-    );
+    public static void initBallista(Block ballistaBlock) {
+        BALLISTA_BASE = Registry.register(
+                Registries.BLOCK_ENTITY_TYPE,
+                new Identifier(VillageBounds.MOD_ID, "ballista"),
+                FabricBlockEntityTypeBuilder.create(BallistaBaseBlockEntity::new, ballistaBlock).build()
+        );
+    }
 }

@@ -1,7 +1,10 @@
 package hik1tka.vb.block;
 
 import hik1tka.vb.block.entity.MultiblockPartBlockEntity;
+import hik1tka.vb.block.entity.SiegePartBlockEntity;
 import hik1tka.vb.block.entity.SiegeWorkbenchBlockEntity;
+import hik1tka.vb.registry.ModBlocks;
+import hik1tka.vb.registry.ModItems;
 import hik1tka.vb.registry.ModSiege;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockEntityProvider;
@@ -13,6 +16,9 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.sound.BlockSoundGroup;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.state.StateManager;
 import net.minecraft.state.property.DirectionProperty;
 import net.minecraft.state.property.Properties;
@@ -30,6 +36,19 @@ import org.jetbrains.annotations.Nullable;
  * Поки що без логіки/GUI (пустишка).
  */
 public class SiegeWorkbenchBlock extends Block implements BlockEntityProvider, MultiblockController {
+
+    /**
+     * Звуки верстака та його частин: усе дерев'яне, але ламається він зі звуком зламаного ковадла
+     * (block.anvil.destroy). Це спрацьовує скрізь, де гра грає звук ламання блока (гравець, поршень тощо).
+     */
+    public static final BlockSoundGroup SOUNDS = new BlockSoundGroup(
+            1.0f, 1.0f,
+            SoundEvents.BLOCK_ANVIL_DESTROY,
+            SoundEvents.BLOCK_WOOD_STEP,
+            SoundEvents.BLOCK_WOOD_PLACE,
+            SoundEvents.BLOCK_WOOD_HIT,
+            SoundEvents.BLOCK_WOOD_FALL
+    );
 
     public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
     private static final VoxelShape SHAPE = Block.createCuboidShape(0, 0, 0, 16, 8, 16);
@@ -61,11 +80,6 @@ public class SiegeWorkbenchBlock extends Block implements BlockEntityProvider, M
         return origin.add(x, 0, z);
     }
 
-    /** Клітинка з повним кубом (сама "колода-верстак" у моделі). */
-    public static boolean isBenchCell(int dx, int dz) {
-        return dx == -1 && dz == 1;
-    }
-
     public static boolean canPlaceAt(BlockView world, BlockPos origin, Direction facing) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
@@ -95,23 +109,43 @@ public class SiegeWorkbenchBlock extends Block implements BlockEntityProvider, M
         if (world.isClient) {
             return;
         }
+        Identifier material = WoodMaterial.readFromStack(stack);
         if (world.getBlockEntity(pos) instanceof SiegeWorkbenchBlockEntity be) {
-            be.setMaterial(WoodMaterial.readFromStack(stack));
+            be.setMaterial(material);
         }
-        Direction facing = state.get(FACING);
+        placeParts(world, pos, state.get(FACING), material);
+    }
+
+    /** Ставить 8 невидимих частин навколо контролера і передає їм матеріал та позицію контролера. */
+    public static void placeParts(World world, BlockPos origin, Direction facing, Identifier material) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
-                BlockPos p = cell(pos, facing, dx, dz);
-                Block part = isBenchCell(dx, dz) ? ModSiege.PART_FULL : ModSiege.PART_SLAB;
-                world.setBlockState(p, part.getDefaultState(), Block.NOTIFY_ALL);
-                if (world.getBlockEntity(p) instanceof MultiblockPartBlockEntity pbe) {
-                    pbe.setControllerPos(pos);
+                BlockPos p = cell(origin, facing, dx, dz);
+                BlockState partState = ModSiege.PART.getDefaultState()
+                        .with(SiegeWorkbenchPartBlock.FACING, facing)
+                        .with(SiegeWorkbenchPartBlock.PART, SiegeWorkbenchPartBlock.indexOf(dx, dz));
+                world.setBlockState(p, partState, Block.NOTIFY_ALL);
+                if (world.getBlockEntity(p) instanceof SiegePartBlockEntity pbe) {
+                    pbe.setControllerPos(origin);
+                    pbe.setMaterial(material);
                 }
             }
         }
+    }
+
+    /**
+     * Збирає верстак на місці готової структури (див. {@link SiegeAssembly}): центр стає
+     * контролером, клітинки навколо частинами. Старі блоки (слеби, верстак, ковадло) замінюються.
+     */
+    public static void assemble(World world, BlockPos origin, Direction facing, Identifier material) {
+        world.setBlockState(origin, ModBlocks.SIEGE_WORKBENCH.getDefaultState().with(FACING, facing), Block.NOTIFY_ALL);
+        if (world.getBlockEntity(origin) instanceof SiegeWorkbenchBlockEntity be) {
+            be.setMaterial(material);
+        }
+        placeParts(world, origin, facing, material);
     }
 
     // ---------- ламання ----------
@@ -130,8 +164,11 @@ public class SiegeWorkbenchBlock extends Block implements BlockEntityProvider, M
     public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
         if (!state.isOf(newState.getBlock())) {
             if (!world.isClient) {
-                if (!breakingInCreative && world.getBlockEntity(pos) instanceof SiegeWorkbenchBlockEntity be) {
-                    Block.dropStack(world, pos, WoodMaterial.createStack(this.asItem(), be.getMaterial()));
+                // Структура руйнується: інструмент і звичайний верстак повертаються,
+                // ковадло та слеби зникають разом з усім мультиблоком (див. нижче).
+                if (!breakingInCreative) {
+                    Block.dropStack(world, pos, new ItemStack(ModItems.SIEGE_TOOL));
+                    Block.dropStack(world, pos, new ItemStack(Items.CRAFTING_TABLE));
                 }
                 Direction facing = state.get(FACING);
                 for (int dx = -1; dx <= 1; dx++) {
