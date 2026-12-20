@@ -2,12 +2,12 @@ package hik1tka.vb.block;
 
 import hik1tka.vb.registry.ModItems;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.SlabBlock;
 import net.minecraft.block.enums.SlabType;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
 import net.minecraft.particle.BlockStateParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
@@ -42,9 +42,12 @@ import net.minecraft.world.World;
  */
 public final class SiegeAssembly {
 
-    /** Клітинки верстака і ковадла в канонічних координатах (див. SiegeWorkbenchPartBlock). */
-    private static final int TABLE_DX = -1, TABLE_DZ = 1;
-    private static final int ANVIL_DX = 1, ANVIL_DZ = 1;
+    /**
+     * Клітинки верстака і ковадла в канонічних координатах (див. SiegeWorkbenchPartBlock).
+     * Не private: SiegeWorkbenchBlock при розбиранні відновлює вихідну структуру саме за цими клітинками.
+     */
+    static final int TABLE_DX = -1, TABLE_DZ = 1;
+    static final int ANVIL_DX = 1, ANVIL_DZ = 1;
     private static final int SLAB_CELLS = 7;
 
     private SiegeAssembly() {
@@ -90,11 +93,13 @@ public final class SiegeAssembly {
             return ActionResult.SUCCESS;
         }
 
-        SiegeWorkbenchBlock.assemble(serverWorld, plan.origin(), plan.facing(), plan.material());
+        SiegeWorkbenchBlock.assemble(serverWorld, plan.origin(), plan.facing(), plan.material(), plan.anvil());
         effects(serverWorld, plan);
 
-        ItemStack tool = player.getStackInHand(toolHand);
-        tool.damage(1, player, p -> p.sendToolBreakStatus(toolHand));
+        // Одноразовий інструмент: після успішної збірки зникає (у творчому не витрачається)
+        if (!player.isCreative()) {
+            player.getStackInHand(toolHand).decrement(1);
+        }
 
         serverPlayer.sendMessage(Text.translatable("message.villagebounds.siege.assembled"), true);
         return ActionResult.SUCCESS;
@@ -102,9 +107,10 @@ public final class SiegeAssembly {
 
     // ---------- аналіз структури ----------
 
-    private record Plan(Direction facing, BlockPos origin, Identifier material, Text error) {
+    /** anvil - реальний стан ковадла зі структури (вид/пошкодження/поворот): його ж повертаємо при розбиранні. */
+    private record Plan(Direction facing, BlockPos origin, Identifier material, BlockState anvil, Text error) {
         static Plan fail(String key, Object... args) {
-            return new Plan(null, null, null, Text.translatable("message.villagebounds.siege." + key, args));
+            return new Plan(null, null, null, null, Text.translatable("message.villagebounds.siege." + key, args));
         }
     }
 
@@ -113,15 +119,18 @@ public final class SiegeAssembly {
         // за якого ковадло стоїть там, де йому належить.
         Direction facing = null;
         BlockPos origin = null;
+        BlockState anvilState = null;
 
         for (Direction candidate : Direction.Type.HORIZONTAL) {
             BlockPos candidateOrigin = table.subtract(
                     SiegeWorkbenchBlock.cell(BlockPos.ORIGIN, candidate, TABLE_DX, TABLE_DZ));
 
-            if (world.getBlockState(SiegeWorkbenchBlock.cell(candidateOrigin, candidate, ANVIL_DX, ANVIL_DZ))
-                    .isIn(BlockTags.ANVIL)) {
+            BlockState anvilCandidate = world.getBlockState(
+                    SiegeWorkbenchBlock.cell(candidateOrigin, candidate, ANVIL_DX, ANVIL_DZ));
+            if (anvilCandidate.isIn(BlockTags.ANVIL)) {
                 facing = candidate;
                 origin = candidateOrigin;
+                anvilState = anvilCandidate;
                 break;
             }
         }
@@ -185,7 +194,7 @@ public final class SiegeAssembly {
             }
         }
 
-        return new Plan(facing, origin, material, null);
+        return new Plan(facing, origin, material, anvilState, null);
     }
 
     /**
@@ -207,6 +216,23 @@ public final class SiegeAssembly {
         }
 
         return planks;
+    }
+
+    /**
+     * Слеб, що відповідає дошкам матеріалу (oak_planks -> oak_slab): зворотне до {@link #planksOf}.
+     * Збірка вимагала пару {@code <name>_slab}/{@code <name>_planks}, тож для будь-якого матеріалу
+     * зі збірки слеб тут знайдеться; дубовий - лише запасний варіант (наприклад, верстак видано через /give).
+     */
+    static Block slabOf(Identifier planks) {
+        String path = planks.getPath();
+        if (path.endsWith("_planks")) {
+            Identifier slab = new Identifier(planks.getNamespace(),
+                    path.substring(0, path.length() - "_planks".length()) + "_slab");
+            if (Registries.BLOCK.containsId(slab)) {
+                return Registries.BLOCK.get(slab);
+            }
+        }
+        return Blocks.OAK_SLAB;
     }
 
     private static void effects(ServerWorld world, Plan plan) {

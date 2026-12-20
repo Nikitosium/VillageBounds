@@ -16,7 +16,6 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.sound.BlockSoundGroup;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.state.StateManager;
@@ -54,6 +53,13 @@ public class SiegeWorkbenchBlock extends Block implements BlockEntityProvider, M
     private static final VoxelShape SHAPE = Block.createCuboidShape(0, 0, 0, 16, 8, 16);
 
     private boolean breakingInCreative = false;
+
+    /**
+     * Захист від рекурсії: поки структура розбирається (revert), ми самі замінюємо клітинки на
+     * ванільні блоки, а кожна заміна частини/контролера знову викликає disassemble()/onStateReplaced().
+     * Статичний, бо розбирання завжди йде на серверному потоці й не перетинається між верстаками.
+     */
+    private static boolean reverting = false;
 
     public SiegeWorkbenchBlock(Settings settings) {
         super(settings);
@@ -141,9 +147,19 @@ public class SiegeWorkbenchBlock extends Block implements BlockEntityProvider, M
      * контролером, клітинки навколо частинами. Старі блоки (слеби, верстак, ковадло) замінюються.
      */
     public static void assemble(World world, BlockPos origin, Direction facing, Identifier material) {
+        assemble(world, origin, facing, material, null);
+    }
+
+    /**
+     * anvil - стан ковадла, що стояло у структурі: запам'ятовуємо його в контролері, щоб при
+     * розбиранні повернути саме те ковадло (звичайне/надтріснуте/пошкоджене, у тому ж повороті).
+     */
+    public static void assemble(World world, BlockPos origin, Direction facing, Identifier material,
+                                @Nullable BlockState anvil) {
         world.setBlockState(origin, ModBlocks.SIEGE_WORKBENCH.getDefaultState().with(FACING, facing), Block.NOTIFY_ALL);
         if (world.getBlockEntity(origin) instanceof SiegeWorkbenchBlockEntity be) {
             be.setMaterial(material);
+            be.setAnvil(anvil);
         }
         placeParts(world, origin, facing, material);
     }
@@ -160,42 +176,106 @@ public class SiegeWorkbenchBlock extends Block implements BlockEntityProvider, M
         super.onBreak(world, pos, state, player);
     }
 
+    /**
+     * Зламали САМ контролер (центр). Структура не зникає, а розбирається назад у вихідні блоки
+     * (див. {@link #revert}); центр - це клітинка, яку зламали, тож з неї випадає її слеб.
+     */
     @Override
     public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
         if (!state.isOf(newState.getBlock())) {
-            if (!world.isClient) {
-                // Структура руйнується: інструмент і звичайний верстак повертаються,
-                // ковадло та слеби зникають разом з усім мультиблоком (див. нижче).
-                if (!breakingInCreative) {
-                    Block.dropStack(world, pos, new ItemStack(ModItems.SIEGE_TOOL));
-                    Block.dropStack(world, pos, new ItemStack(Items.CRAFTING_TABLE));
-                }
-                Direction facing = state.get(FACING);
-                for (int dx = -1; dx <= 1; dx++) {
-                    for (int dz = -1; dz <= 1; dz++) {
-                        if (dx == 0 && dz == 0) {
-                            continue;
-                        }
-                        BlockPos p = cell(pos, facing, dx, dz);
-                        if (world.getBlockState(p).getBlock() instanceof SiegeWorkbenchPartBlock
-                                && world.getBlockEntity(p) instanceof MultiblockPartBlockEntity pbe
-                                && pos.equals(pbe.getControllerPos())) {
-                            world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
-                        }
-                    }
-                }
+            // reverting: контролер замінюємо на слеб ми самі всередині revert() - вдруге розбирати не треба
+            if (!world.isClient && !reverting) {
+                revert(world, pos, state, pos);
             }
             breakingInCreative = false;
         }
         super.onStateReplaced(state, world, pos, newState, moved);
     }
 
-    /** Викликається, коли прибрали частину: прибираємо контролер (він сам знесе решту й віддасть дроп). */
+    /** Викликається, коли прибрали ЧАСТИНУ (triggeringPos - зламана клітинка): розбираємо структуру назад. */
     @Override
     public void disassemble(World world, BlockPos controllerPos, BlockPos triggeringPos) {
-        if (world.getBlockState(controllerPos).getBlock() == this) {
-            world.setBlockState(controllerPos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+        if (reverting) {
+            return;
         }
+        BlockState controllerState = world.getBlockState(controllerPos);
+        if (controllerState.getBlock() == this) {
+            revert(world, controllerPos, controllerState, triggeringPos);
+        }
+    }
+
+    /**
+     * Повертає вихідну структуру 3x3: 7 нижніх слебів матеріалу, верстак і те саме ковадло, що було
+     * при збірці. Клітинка brokenPos (яку зламали) НЕ відновлюється - з неї випадає її ванільний блок
+     * (слеб/верстак/ковадло), плюс завжди випадає siege_tool (він при збірці витратився).
+     * У творчому режимі структура так само розбирається, але нічого не випадає.
+     */
+    private static void revert(World world, BlockPos origin, BlockState controllerState, BlockPos brokenPos) {
+        // ВАЖЛИВО: усі дані читаємо ДО заміни блоків - після неї BlockEntity контролера зникає
+        boolean dropItems = !((SiegeWorkbenchBlock) controllerState.getBlock()).breakingInCreative;
+        Direction facing = controllerState.get(FACING);
+        Identifier material = WoodMaterial.DEFAULT;
+        BlockState anvil = Blocks.ANVIL.getDefaultState();
+        if (world.getBlockEntity(origin) instanceof SiegeWorkbenchBlockEntity be) {
+            material = be.getMaterial();
+            anvil = be.getAnvilState();
+        }
+        BlockState slab = SiegeAssembly.slabOf(material).getDefaultState();
+
+        reverting = true;
+        try {
+            // Центр (контролер) першим: так частини, що замінюються далі, вже не бачать контролера
+            revertCell(world, origin, facing, 0, 0, brokenPos, dropItems, slab, anvil);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    revertCell(world, origin, facing, dx, dz, brokenPos, dropItems, slab, anvil);
+                }
+            }
+            if (dropItems) {
+                Block.dropStack(world, brokenPos, new ItemStack(ModItems.SIEGE_TOOL));
+            }
+        } finally {
+            reverting = false;
+        }
+    }
+
+    private static void revertCell(World world, BlockPos origin, Direction facing, int dx, int dz,
+                                   BlockPos brokenPos, boolean dropItems, BlockState slab, BlockState anvil) {
+        BlockPos p = cell(origin, facing, dx, dz);
+
+        BlockState restored;
+        if (dx == SiegeAssembly.TABLE_DX && dz == SiegeAssembly.TABLE_DZ) {
+            restored = Blocks.CRAFTING_TABLE.getDefaultState();
+        } else if (dx == SiegeAssembly.ANVIL_DX && dz == SiegeAssembly.ANVIL_DZ) {
+            restored = anvil;
+        } else {
+            restored = slab;
+        }
+
+        if (p.equals(brokenPos)) {
+            // Цю клітинку вже прибрали (гравець/вибух/поршень) - не ставимо нічого, лише віддаємо її блок
+            if (dropItems) {
+                Block.dropStack(world, p, new ItemStack(restored.getBlock()));
+            }
+            return;
+        }
+
+        if (belongsToStructure(world, p, origin)) {
+            world.setBlockState(p, restored, Block.NOTIFY_ALL);
+        }
+    }
+
+    /** Захист від зайвого: чіпаємо лише контролер цього верстака та його власні частини, чужі блоки - ні. */
+    private static boolean belongsToStructure(World world, BlockPos p, BlockPos origin) {
+        if (p.equals(origin)) {
+            return world.getBlockState(p).getBlock() instanceof SiegeWorkbenchBlock;
+        }
+        return world.getBlockState(p).getBlock() instanceof SiegeWorkbenchPartBlock
+                && world.getBlockEntity(p) instanceof MultiblockPartBlockEntity pbe
+                && origin.equals(pbe.getControllerPos());
     }
 
     // ---------- решта ----------

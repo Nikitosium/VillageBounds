@@ -22,8 +22,8 @@ public class ModItems {
     public static final Item COOPER_COIN = new Item(new Item.Settings().maxCount(100).rarity(Rarity.COMMON));
     public static final Item SILVER_COIN = new Item(new Item.Settings().maxCount(100).rarity(Rarity.RARE));
     public static final Item GOLD_COIN = new Item(new Item.Settings().maxCount(100).rarity(Rarity.UNCOMMON));
-    /** Інструмент збірки облогового верстака: ПКМ по верстаку зі структурою (див. SiegeAssembly). */
-    public static final Item SIEGE_TOOL = new Item(new Item.Settings().maxDamage(64).rarity(Rarity.UNCOMMON));
+    /** Одноразовий інструмент збірки облогового верстака: ПКМ по верстаку зі структурою (див. SiegeAssembly). */
+    public static final Item SIEGE_TOOL = new Item(new Item.Settings().maxCount(16).rarity(Rarity.UNCOMMON));
 
 
     public static void register() {
