@@ -1,8 +1,10 @@
 package hik1tka.vb.mixin;
 
 import hik1tka.vb.VillageBounds;
-import hik1tka.vb.VillageState;
 import hik1tka.vb.item.SettlementProjectItem;
+import hik1tka.vb.network.ServerNetworking;
+import hik1tka.vb.village.VillageState;
+
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.ItemStack;
@@ -23,8 +25,6 @@ public abstract class ItemEntityMixin extends net.minecraft.entity.Entity {
     public ItemEntityMixin(EntityType<?> type, World world) {
         super(type, world);
     }
-
-
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void villagebounds$destroyVillageOnTickChecks(CallbackInfo ci) {
@@ -78,7 +78,7 @@ public abstract class ItemEntityMixin extends net.minecraft.entity.Entity {
         villagebounds$alreadyProcessed = true;
 
         // ВИКЛИК ВИДАЛЕННЯ: Стираємо село з пам'яті та файлу збереження
-        hik1tka.vb.VillageState state = hik1tka.vb.VillageState.getServerState(serverWorld);
+        VillageState state = VillageState.getServerState(serverWorld);
         state.removeVillage(villageId);
 
         VillageBounds.LOGGER.info(
@@ -88,7 +88,7 @@ public abstract class ItemEntityMixin extends net.minecraft.entity.Entity {
         );
 
         for (ServerPlayerEntity player : serverWorld.getServer().getPlayerManager().getPlayerList()) {
-            VillageBounds.syncVillagesToPlayer(player);
+            ServerNetworking.syncVillagesToPlayer(player);
         }
     }
 }

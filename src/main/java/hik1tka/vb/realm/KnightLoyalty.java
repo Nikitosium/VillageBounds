@@ -1,12 +1,12 @@
 package hik1tka.vb.realm;
 
-import hik1tka.vb.VillageData;
-import hik1tka.vb.VillageGeometryUtil;
-import hik1tka.vb.VillageState;
 import hik1tka.vb.config.VBConfig;
 import hik1tka.vb.item.ProjectStorage;
 import hik1tka.vb.item.SettlementProjectItem;
 import hik1tka.vb.territory.TerritoryLoader;
+import hik1tka.vb.village.VillageData;
+import hik1tka.vb.village.VillageState;
+
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.entity.passive.VillagerEntity;

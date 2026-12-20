@@ -1,8 +1,9 @@
 package hik1tka.vb.config;
 
+import hik1tka.vb.VillageBounds;
+
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import hik1tka.vb.VillageBounds;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;

@@ -1,13 +1,14 @@
 package hik1tka.vb.territory;
 
-import hik1tka.vb.VillageData;
-import hik1tka.vb.VillageGeometryUtil;
-import hik1tka.vb.VillageState;
 import hik1tka.vb.config.VBConfig;
+import hik1tka.vb.geometry.VillageGeometryUtil;
 import hik1tka.vb.realm.CityData;
 import hik1tka.vb.realm.CityFormation;
 import hik1tka.vb.realm.KingdomData;
 import hik1tka.vb.realm.RealmState;
+import hik1tka.vb.village.VillageData;
+import hik1tka.vb.village.VillageState;
+
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;

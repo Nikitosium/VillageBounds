@@ -1,9 +1,12 @@
 package hik1tka.vb.item;
 
-import hik1tka.vb.VillageBounds;
-import hik1tka.vb.VillageData;
-import hik1tka.vb.VillageState;
 import hik1tka.vb.config.VBConfig;
+import hik1tka.vb.network.ServerNetworking;
+import hik1tka.vb.platform.ClientHooks;
+import hik1tka.vb.registry.ModBlocks;
+import hik1tka.vb.village.VillageData;
+import hik1tka.vb.village.VillageState;
+
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
@@ -25,7 +28,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.poi.PointOfInterestTypes;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -78,7 +80,7 @@ public class SettlementProjectItem extends Item {
             }
 
             if (world.isClient) {
-                openNamingScreenClient(stack);
+                ClientHooks.openNamingScreen(stack);
             } else {
                 nbt.put(TAG_VILLAGE_CENTER, NbtHelper.fromBlockPos(pos));
                 nbt.putBoolean(TAG_PROJECT_ACTIVE, true);
@@ -109,8 +111,8 @@ public class SettlementProjectItem extends Item {
 
         // Відкриття GUI керування: Ctrl + ПКМ у повітря
         if (world.isClient) {
-            if (isControlDownClient() && isLinkedVillageDocument(stack)) {
-                openManageScreenClient(stack);
+            if (ClientHooks.isControlDown() && isLinkedVillageDocument(stack)) {
+                ClientHooks.openManageScreen(stack);
                 return TypedActionResult.success(stack);
             }
         }
@@ -181,7 +183,7 @@ public class SettlementProjectItem extends Item {
                 user.sendMessage(Text.translatable("message.villagebounds.edit_save_success"), true);
 
                 if (user instanceof ServerPlayerEntity serverPlayer) {
-                    VillageBounds.syncVillagesToPlayer(serverPlayer);
+                    ServerNetworking.syncVillagesToPlayer(serverPlayer);
                 }
 
                 return TypedActionResult.success(stack);
@@ -205,7 +207,7 @@ public class SettlementProjectItem extends Item {
             user.sendMessage(Text.translatable("message.villagebounds.saved", name), false);
 
             if (user instanceof ServerPlayerEntity serverPlayer) {
-                VillageBounds.syncVillagesToPlayer(serverPlayer);
+                ServerNetworking.syncVillagesToPlayer(serverPlayer);
             }
 
             return TypedActionResult.success(stack);
@@ -258,7 +260,7 @@ public class SettlementProjectItem extends Item {
         }
 
         if (world.getBlockState(pos).isAir()) {
-            world.setBlockState(pos, VillageBounds.ANCHOR_BLOCK.getDefaultState());
+            world.setBlockState(pos, ModBlocks.ANCHOR.getDefaultState());
         }
 
         points.add(NbtHelper.fromBlockPos(pos));
@@ -447,34 +449,4 @@ public class SettlementProjectItem extends Item {
         return state.canManageVillage(player, stack);
     }
 
-    private static void openNamingScreenClient(ItemStack stack) {
-        try {
-            Class<?> clazz = Class.forName("hik1tka.vb.client.ClientMethods");
-            Method method = clazz.getMethod("openNamingScreen", ItemStack.class);
-            method.invoke(null, stack);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
-
-    private static void openManageScreenClient(ItemStack stack) {
-        try {
-            Class<?> clazz = Class.forName("hik1tka.vb.client.ClientMethods");
-            Method method = clazz.getMethod("openManageScreen", ItemStack.class);
-            method.invoke(null, stack);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
-
-    private static boolean isControlDownClient() {
-        try {
-            Class<?> clazz = Class.forName("hik1tka.vb.client.ClientMethods");
-            Method method = clazz.getMethod("isControlDown");
-            Object result = method.invoke(null);
-            return result instanceof Boolean && (Boolean) result;
-        } catch (Exception e) {
-            return false;
-        }
-    }
 }

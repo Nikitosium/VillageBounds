@@ -3,6 +3,7 @@ package hik1tka.vb.poi;
 import hik1tka.vb.config.VBConfig;
 import hik1tka.vb.item.ProjectStorage;
 import hik1tka.vb.screen.PortfolioScreenHandler;
+
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.entity.ai.brain.MemoryModuleType;
 import net.minecraft.entity.passive.VillagerEntity;

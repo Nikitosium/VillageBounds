@@ -1,10 +1,10 @@
 package hik1tka.vb.realm;
 
 import hik1tka.vb.VillageBounds;
-import hik1tka.vb.VillageData;
-import hik1tka.vb.VillageGeometryUtil;
-import hik1tka.vb.VillageState;
 import hik1tka.vb.item.ProjectStorage;
+import hik1tka.vb.village.VillageData;
+import hik1tka.vb.village.VillageState;
+
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;

@@ -1,14 +1,16 @@
 package hik1tka.vb.commands;
 
+import hik1tka.vb.VillageBounds;
+import hik1tka.vb.item.SettlementProjectItem;
+import hik1tka.vb.network.ServerNetworking;
+import hik1tka.vb.village.VillageData;
+import hik1tka.vb.village.VillageSpawnRules;
+import hik1tka.vb.village.VillageState;
+
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import hik1tka.vb.VillageBounds;
-import hik1tka.vb.VillageSpawnRules;
-import hik1tka.vb.VillageData;
-import hik1tka.vb.VillageState;
-import hik1tka.vb.item.SettlementProjectItem;
+import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
@@ -16,11 +18,11 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.command.CommandSource;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.server.command.CommandManager;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -227,7 +229,7 @@ public class VillageBoundsServerCommands {
 
         // Усі гравці одразу отримують оновлений список, щоб територія зникла з рендеру
         for (ServerPlayerEntity player : source.getServer().getPlayerManager().getPlayerList()) {
-            VillageBounds.syncVillagesToPlayer(player);
+            ServerNetworking.syncVillagesToPlayer(player);
 
             // Документ цієї території у гравця (інвентар + скриня Енду) скидається до чистого
             boolean reset = resetDocuments(player.getInventory(), source.getWorld())

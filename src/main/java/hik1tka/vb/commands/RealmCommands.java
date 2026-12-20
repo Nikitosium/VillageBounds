@@ -1,17 +1,18 @@
 package hik1tka.vb.commands;
 
+import hik1tka.vb.realm.CityData;
+import hik1tka.vb.realm.KingdomData;
+import hik1tka.vb.realm.RealmState;
+import hik1tka.vb.realm.Title;
+import hik1tka.vb.village.VillageData;
+import hik1tka.vb.village.VillageState;
+
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
-import hik1tka.vb.VillageData;
-import hik1tka.vb.VillageState;
-import hik1tka.vb.realm.CityData;
-import hik1tka.vb.realm.KingdomData;
-import hik1tka.vb.realm.RealmState;
-import hik1tka.vb.realm.Title;
 import net.minecraft.command.CommandSource;
 import net.minecraft.command.argument.EntityArgumentType;
 import net.minecraft.entity.Entity;

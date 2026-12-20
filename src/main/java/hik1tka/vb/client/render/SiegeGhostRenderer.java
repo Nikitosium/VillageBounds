@@ -1,8 +1,9 @@
 package hik1tka.vb.client.render;
 
-import hik1tka.vb.block.SiegeWorkbenchBlock;
-import hik1tka.vb.block.SiegeWorkbenchPartBlock;
-import hik1tka.vb.registry.ModSiege;
+import hik1tka.vb.registry.ModBlocks;
+import hik1tka.vb.siege.workbench.SiegeWorkbenchBlock;
+import hik1tka.vb.siege.workbench.SiegeWorkbenchPartBlock;
+
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.block.BlockState;
@@ -44,7 +45,7 @@ public final class SiegeGhostRenderer {
 
     private static void render(WorldRenderContext ctx) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.world == null || ModSiege.PART == null) {
+        if (mc.player == null || mc.world == null) {
             return;
         }
         SiegeWorkbenchBlock block = heldBlock(mc.player.getMainHandStack());
@@ -82,7 +83,7 @@ public final class SiegeGhostRenderer {
                 BlockPos p = SiegeWorkbenchBlock.cell(target, facing, dx, dz);
                 BlockState st = (dx == 0 && dz == 0)
                         ? block.getDefaultState().with(SiegeWorkbenchBlock.FACING, facing)
-                        : ModSiege.PART.getDefaultState()
+                        : ModBlocks.SIEGE_WORKBENCH_PART.getDefaultState()
                                 .with(SiegeWorkbenchPartBlock.FACING, facing)
                                 .with(SiegeWorkbenchPartBlock.PART, SiegeWorkbenchPartBlock.indexOf(dx, dz));
 

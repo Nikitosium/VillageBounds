@@ -1,6 +1,7 @@
 package hik1tka.vb.client.commands;
 
 import hik1tka.vb.commands.VillageBoundsServerCommands;
+
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;

@@ -1,6 +1,7 @@
 package hik1tka.vb.recipe;
 
 import hik1tka.vb.VillageBounds;
+
 import net.minecraft.recipe.RecipeSerializer;
 import net.minecraft.recipe.SpecialRecipeSerializer;
 import net.minecraft.registry.Registries;

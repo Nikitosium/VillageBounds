@@ -1,7 +1,8 @@
 package hik1tka.vb.mixin;
 
 import hik1tka.vb.VillageBounds;
-import hik1tka.vb.VillageSpawnRules;
+import hik1tka.vb.village.VillageSpawnRules;
+
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.raid.RaiderEntity;
 import net.minecraft.server.world.ServerWorld;

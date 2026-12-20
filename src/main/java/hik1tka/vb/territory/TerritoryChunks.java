@@ -1,8 +1,9 @@
 package hik1tka.vb.territory;
 
-import hik1tka.vb.VillageData;
-import hik1tka.vb.VillageGeometryUtil;
 import hik1tka.vb.config.VBConfig;
+import hik1tka.vb.geometry.VillageGeometryUtil;
+import hik1tka.vb.village.VillageData;
+
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 
