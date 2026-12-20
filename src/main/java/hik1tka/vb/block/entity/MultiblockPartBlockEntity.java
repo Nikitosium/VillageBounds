@@ -3,6 +3,7 @@ package hik1tka.vb.block.entity;
 import hik1tka.vb.registry.ModBlockEntities;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
@@ -13,7 +14,12 @@ public class MultiblockPartBlockEntity extends BlockEntity {
     private BlockPos controllerPos;
 
     public MultiblockPartBlockEntity(BlockPos pos, BlockState state) {
-        super(ModBlockEntities.MULTIBLOCK_PART, pos, state);
+        this(ModBlockEntities.MULTIBLOCK_PART, pos, state);
+    }
+
+    // НОВЕ: щоб нащадки могли мати власний тип BE
+    protected MultiblockPartBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
+        super(type, pos, state);
     }
 
     @Nullable

@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "villagebounds:block/siege_workbench" },
+    "facing=east":  { "model": "villagebounds:block/siege_workbench", "y": 90 },
+    "facing=south": { "model": "villagebounds:block/siege_workbench", "y": 180 },
+    "facing=west":  { "model": "villagebounds:block/siege_workbench", "y": 270 }
+  }
+}
